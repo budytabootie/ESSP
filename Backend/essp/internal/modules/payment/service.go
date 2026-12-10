@@ -100,6 +100,12 @@ func (s *Service) CreateTransaction(ctx context.Context, tenantID, environmentID
 		s.repo.RecordEvent(ctx, tenantID, tx.ID, "payment.failed", StatusCreated, StatusFailed, map[string]interface{}{
 			"error": err.Error(),
 		})
+		s.publish(ctx, tenantID, environmentID, "payment.failed", tx.ID, map[string]interface{}{
+			"status":        string(StatusFailed),
+			"error_message": err.Error(),
+			"amount_minor":  req.AmountMinor,
+			"currency":      req.Currency,
+		})
 		return nil, fmt.Errorf("authorize: %w", err)
 	}
 

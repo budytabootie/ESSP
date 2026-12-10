@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/essp/essp/internal/infrastructure/database"
@@ -670,10 +671,14 @@ func (s *AdminService) DeleteScenario(ctx context.Context, id uuid.UUID) error {
 func (s *AdminService) ListWebhooks(ctx context.Context, tenantID, envID uuid.UUID, page, limit int) ([]*WebhookEndpoint, int64, error) {
 	offset := (page - 1) * limit
 	rows, err := s.db.Query(ctx, `
-		SELECT id, tenant_id, environment_id, name, url, secret_reference, status, created_at, updated_at
-		FROM webhook_endpoints
-		WHERE tenant_id = $1 AND environment_id = $2
-		ORDER BY created_at DESC LIMIT $3 OFFSET $4
+		SELECT we.id, we.tenant_id, we.environment_id, we.name, we.url,
+		       COALESCE(string_agg(ws.event_type, ',' ORDER BY ws.event_type) FILTER (WHERE ws.status = 'active'), '') AS events,
+		       COALESCE(we.secret_reference, ''), we.status, we.created_at, we.updated_at
+		FROM webhook_endpoints we
+		LEFT JOIN webhook_subscriptions ws ON ws.endpoint_id = we.id
+		WHERE we.tenant_id = $1 AND we.environment_id = $2
+		GROUP BY we.id
+		ORDER BY we.created_at DESC LIMIT $3 OFFSET $4
 	`, tenantID, envID, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -683,41 +688,73 @@ func (s *AdminService) ListWebhooks(ctx context.Context, tenantID, envID uuid.UU
 	var webhooks []*WebhookEndpoint
 	for rows.Next() {
 		var w WebhookEndpoint
-		if err := rows.Scan(&w.ID, &w.TenantID, &w.EnvironmentID, &w.Name, &w.URL, &w.Status, &w.CreatedAt, &w.UpdatedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.TenantID, &w.EnvironmentID, &w.Name, &w.URL, &w.Events, &w.SecretReference, &w.Status, &w.CreatedAt, &w.UpdatedAt); err != nil {
 			return nil, 0, err
 		}
 		webhooks = append(webhooks, &w)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
 
 	var total int64
-	s.db.QueryRow(ctx, `SELECT COUNT(*) FROM webhook_endpoints WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID).Scan(&total)
+	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM webhook_endpoints WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	return webhooks, total, nil
 }
 
 func (s *AdminService) CreateWebhook(ctx context.Context, tenantID, envID uuid.UUID, req CreateWebhookRequest) (*WebhookEndpoint, error) {
 	w := &WebhookEndpoint{
-		ID:            uuid.New(),
-		TenantID:      tenantID,
-		EnvironmentID: envID,
-		Name:          req.Name,
-		URL:           req.URL,
-		Status:        "active",
-		CreatedAt:     time.Now(),
-		UpdatedAt:     time.Now(),
+		ID:              uuid.New(),
+		TenantID:        tenantID,
+		EnvironmentID:   envID,
+		Name:            req.Name,
+		URL:             req.URL,
+		Events:          strings.Join(req.Events, ","),
+		SecretReference: req.SecretRef,
+		Status:          "active",
+		CreatedAt:       time.Now(),
+		UpdatedAt:       time.Now(),
 	}
-	_, err := s.db.Exec(ctx, `
-		INSERT INTO webhook_endpoints (id, tenant_id, environment_id, name, url, status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-	`, w.ID, w.TenantID, w.EnvironmentID, w.Name, w.URL, w.Status, w.CreatedAt, w.UpdatedAt)
-	return w, err
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO webhook_endpoints (id, tenant_id, environment_id, name, url, secret_reference, status, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9)
+	`, w.ID, w.TenantID, w.EnvironmentID, w.Name, w.URL, w.SecretReference, w.Status, w.CreatedAt, w.UpdatedAt); err != nil {
+		return nil, err
+	}
+
+	for _, eventType := range req.Events {
+		if eventType == "" {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO webhook_subscriptions (id, endpoint_id, event_type, status, created_at)
+			VALUES ($1, $2, $3, 'active', $4)
+		`, uuid.New(), w.ID, eventType, time.Now()); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return w, nil
 }
 
 func (s *AdminService) UpdateWebhook(ctx context.Context, tenantID, envID, id uuid.UUID, req UpdateWebhookRequest) (*WebhookEndpoint, error) {
 	var w WebhookEndpoint
 	err := s.db.QueryRow(ctx, `
-		SELECT id, tenant_id, environment_id, name, url, status, created_at, updated_at
+		SELECT id, tenant_id, environment_id, name, url, COALESCE(secret_reference, ''), status, created_at, updated_at
 		FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2 AND environment_id = $3
-	`, id, tenantID, envID).Scan(&w.ID, &w.TenantID, &w.EnvironmentID, &w.Name, &w.URL, &w.Status, &w.CreatedAt, &w.UpdatedAt)
+	`, id, tenantID, envID).Scan(&w.ID, &w.TenantID, &w.EnvironmentID, &w.Name, &w.URL, &w.SecretReference, &w.Status, &w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -730,11 +767,49 @@ func (s *AdminService) UpdateWebhook(ctx context.Context, tenantID, envID, id uu
 	if req.Status != "" {
 		w.Status = req.Status
 	}
+	if req.SecretRef != "" {
+		w.SecretReference = req.SecretRef
+	}
 	w.UpdatedAt = time.Now()
-	_, err = s.db.Exec(ctx, `
-		UPDATE webhook_endpoints SET name = $1, url = $2, status = $3, updated_at = $4 WHERE id = $5
-	`, w.Name, w.URL, w.Status, w.UpdatedAt, w.ID)
-	return &w, err
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE webhook_endpoints SET name = $1, url = $2, status = $3, secret_reference = NULLIF($4, ''), updated_at = $5 WHERE id = $6
+	`, w.Name, w.URL, w.Status, w.SecretReference, w.UpdatedAt, w.ID); err != nil {
+		return nil, err
+	}
+
+	// Only replace subscriptions when the caller supplied an events list;
+	// otherwise leave existing subscriptions untouched.
+	if req.Events != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM webhook_subscriptions WHERE endpoint_id = $1`, w.ID); err != nil {
+			return nil, err
+		}
+		var active []string
+		for _, eventType := range req.Events {
+			if eventType == "" {
+				continue
+			}
+			active = append(active, eventType)
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO webhook_subscriptions (id, endpoint_id, event_type, status, created_at)
+				VALUES ($1, $2, $3, 'active', $4)
+			`, uuid.New(), w.ID, eventType, time.Now()); err != nil {
+				return nil, err
+			}
+		}
+		w.Events = strings.Join(active, ",")
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &w, nil
 }
 
 func (s *AdminService) DeleteWebhook(ctx context.Context, tenantID, envID, id uuid.UUID) error {

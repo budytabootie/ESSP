@@ -40,19 +40,27 @@ func (p *DatabaseOutboxProcessor) SetWebhookEngine(engine *webhook.Engine) {
 	p.engine = engine
 }
 
-// ProcessOutboxEvents processes pending outbox events
+// ProcessOutboxEvents processes pending outbox events. Events are claimed with a
+// single atomic UPDATE ... RETURNING so two workers running concurrently cannot
+// dispatch the same event twice (a SELECT ... FOR UPDATE outside a transaction
+// releases its locks as soon as the statement completes).
 func (p *DatabaseOutboxProcessor) ProcessOutboxEvents(ctx context.Context) error {
-	// Claim a batch of unprocessed events
 	rows, err := p.db.Query(ctx, `
-		SELECT id, tenant_id, environment_id, event_type, payload, created_at
-		FROM outbox_events
-		WHERE processed_at IS NULL
-		ORDER BY created_at ASC
-		LIMIT 100
-		FOR UPDATE SKIP LOCKED
+		WITH claimed AS (
+			SELECT id FROM outbox_events
+			WHERE processed_at IS NULL
+			ORDER BY created_at ASC
+			LIMIT 100
+			FOR UPDATE SKIP LOCKED
+		)
+		UPDATE outbox_events oe
+		SET processed_at = NOW()
+		FROM claimed c
+		WHERE oe.id = c.id
+		RETURNING oe.id, oe.tenant_id, oe.environment_id, oe.event_type, oe.payload, oe.created_at
 	`)
 	if err != nil {
-		return fmt.Errorf("query outbox events: %w", err)
+		return fmt.Errorf("claim outbox events: %w", err)
 	}
 	defer rows.Close()
 
@@ -85,19 +93,11 @@ func (p *DatabaseOutboxProcessor) ProcessOutboxEvents(ctx context.Context) error
 	for _, e := range events {
 		if err := p.processEvent(ctx, e); err != nil {
 			p.log.Error("failed to process outbox event", "event_id", e.ID, "error", err.Error())
-			// Continue processing other events
+			// Un-claim so a later poll can retry this event.
+			if _, uerr := p.db.Exec(ctx, `UPDATE outbox_events SET processed_at = NULL WHERE id = $1`, e.ID); uerr != nil {
+				p.log.Error("failed to release outbox event", "event_id", e.ID, "error", uerr.Error())
+			}
 			continue
-		}
-
-		// Mark as processed
-		now := time.Now()
-		_, err := p.db.Exec(ctx, `
-			UPDATE outbox_events
-			SET processed_at = $1
-			WHERE id = $2
-		`, now, e.ID)
-		if err != nil {
-			p.log.Error("failed to mark outbox event as processed", "event_id", e.ID, "error", err.Error())
 		}
 	}
 
@@ -113,10 +113,16 @@ func (p *DatabaseOutboxProcessor) processEvent(ctx context.Context, e outboxEven
 
 	// Dispatch to webhook engine if available
 	if p.engine != nil {
+		// Prefer the column value; fall back to the payload for events written
+		// before migration 00011, whose environment_id column is NULL.
+		envID := parseUUIDOrNil(e.EnvironmentID)
+		if envID == uuid.Nil {
+			envID = parseUUIDOrNil(getString(payload, "environment_id"))
+		}
 		event := &webhook.Event{
 			ID:            parseUUIDOrNil(e.ID),
 			TenantID:      parseUUIDOrNil(e.TenantID),
-			EnvironmentID: parseUUIDOrNil(e.EnvironmentID),
+			EnvironmentID: envID,
 			EventType:     e.EventType,
 			ResourceType:  getString(payload, "resource_type"),
 			ResourceID:    parseUUIDOrNil(getString(payload, "resource_id")),

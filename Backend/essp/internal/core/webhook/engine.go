@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -101,7 +102,17 @@ func (e *Engine) Dispatch(ctx context.Context, event *Event) error {
 
 	// Deliver to each endpoint
 	for _, ep := range endpoints {
-		if err := e.deliver(ctx, ep.ID, event); err != nil {
+		delivery := &Delivery{
+			ID:            uuid.New(),
+			TenantID:      event.TenantID,
+			EnvironmentID: event.EnvironmentID,
+			EndpointID:    ep.ID,
+			EventID:       event.ID,
+			Attempt:       1,
+			Status:        "pending",
+			CreatedAt:     time.Now(),
+		}
+		if err := e.deliver(ctx, ep.ID, event, delivery, false); err != nil {
 			e.log.Error("webhook delivery failed", "endpoint_id", ep.ID, "error", err.Error())
 			// Continue to other endpoints even if one fails
 		}
@@ -110,8 +121,10 @@ func (e *Engine) Dispatch(ctx context.Context, event *Event) error {
 	return nil
 }
 
-// deliver sends webhook to a single endpoint
-func (e *Engine) deliver(ctx context.Context, endpointID uuid.UUID, event *Event) error {
+// deliver sends webhook to a single endpoint. The caller supplies the delivery
+// record (new for Dispatch, the existing row for retries) and whether the
+// record already exists so it can be updated in place rather than duplicated.
+func (e *Engine) deliver(ctx context.Context, endpointID uuid.UUID, event *Event, delivery *Delivery, existing bool) error {
 	// Get endpoint details
 	var url, secretRef string
 	err := e.db.QueryRow(ctx, `
@@ -119,18 +132,6 @@ func (e *Engine) deliver(ctx context.Context, endpointID uuid.UUID, event *Event
 	`, endpointID).Scan(&url, &secretRef)
 	if err != nil {
 		return fmt.Errorf("get endpoint: %w", err)
-	}
-
-	// Create delivery record
-	delivery := &Delivery{
-		ID:            uuid.New(),
-		TenantID:      event.TenantID,
-		EnvironmentID: event.EnvironmentID,
-		EndpointID:    endpointID,
-		EventID:       event.ID,
-		Attempt:       1,
-		Status:        "pending",
-		CreatedAt:     time.Now(),
 	}
 
 	// Prepare payload
@@ -161,15 +162,28 @@ func (e *Engine) deliver(ctx context.Context, endpointID uuid.UUID, event *Event
 	if err != nil {
 		delivery.Status = "failed"
 		delivery.Error = err.Error()
-		e.saveDelivery(ctx, delivery)
+		if saveErr := e.saveDelivery(ctx, delivery, existing); saveErr != nil {
+			e.log.Error("failed to persist delivery", "delivery_id", delivery.ID, "error", saveErr.Error())
+		}
 		return fmt.Errorf("send request: %w", err)
 	}
 	defer resp.Body.Close()
 
-	// Record response
+	// Record response. Capture the body (bounded) so operators can debug
+	// failing endpoints; response_body is a JSONB column, so store it as a
+	// JSON string value to keep arbitrary bodies valid.
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	delivery.StatusCode = resp.StatusCode
 	now := time.Now()
 	delivery.DeliveredAt = &now
+	if len(body) > 0 {
+		if json.Valid(body) {
+			delivery.ResponseBody = string(body)
+		} else {
+			encoded, _ := json.Marshal(string(body))
+			delivery.ResponseBody = string(encoded)
+		}
+	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		delivery.Status = "delivered"
@@ -179,7 +193,9 @@ func (e *Engine) deliver(ctx context.Context, endpointID uuid.UUID, event *Event
 	}
 
 	// Save delivery record
-	e.saveDelivery(ctx, delivery)
+	if saveErr := e.saveDelivery(ctx, delivery, existing); saveErr != nil {
+		e.log.Error("failed to persist delivery", "delivery_id", delivery.ID, "error", saveErr.Error())
+	}
 
 	e.log.Info("webhook delivered",
 		"endpoint_id", endpointID,
@@ -197,12 +213,27 @@ func (e *Engine) sign(payload []byte, secret string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// saveDelivery persists delivery record
-func (e *Engine) saveDelivery(ctx context.Context, d *Delivery) error {
+// saveDelivery persists delivery record. When existing is true the record is
+// updated in place (retry), otherwise it is inserted. response_body is JSONB,
+// so an empty body is stored as NULL rather than an empty (invalid) JSON value.
+func (e *Engine) saveDelivery(ctx context.Context, d *Delivery, existing bool) error {
+	var responseBody *string
+	if d.ResponseBody != "" {
+		responseBody = &d.ResponseBody
+	}
+	if existing {
+		_, err := e.db.Exec(ctx, `
+			UPDATE webhook_deliveries
+			SET attempt_number = $1, status = $2, response_status = $3, response_body = $4,
+			    error_message = $5, delivered_at = $6
+			WHERE id = $7
+		`, d.Attempt, d.Status, d.StatusCode, responseBody, d.Error, d.DeliveredAt, d.ID)
+		return err
+	}
 	_, err := e.db.Exec(ctx, `
 		INSERT INTO webhook_deliveries (id, tenant_id, environment_id, endpoint_id, event_id, attempt_number, status, response_status, response_body, error_message, delivered_at, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-	`, d.ID, d.TenantID, d.EnvironmentID, d.EndpointID, d.EventID, d.Attempt, d.Status, d.StatusCode, d.ResponseBody, d.Error, d.DeliveredAt, d.CreatedAt)
+	`, d.ID, d.TenantID, d.EnvironmentID, d.EndpointID, d.EventID, d.Attempt, d.Status, d.StatusCode, responseBody, d.Error, d.DeliveredAt, d.CreatedAt)
 	return err
 }
 
@@ -250,9 +281,23 @@ func (e *Engine) RetryFailed(ctx context.Context, maxAttempts int) error {
 		event.ResourceType = getStringField(event.Payload, "resource_type")
 		event.ResourceID = parseUUIDOrNil(getStringField(event.Payload, "resource_id"))
 
-		// Retry delivery
+		// Retry the existing delivery row in place, bumping the attempt count so
+		// the `attempt_number < maxAttempts` filter eventually stops retrying.
+		delivery := &Delivery{
+			ID:            deliveryID,
+			TenantID:      tenantID,
+			EnvironmentID: environmentID,
+			EndpointID:    endpointID,
+			EventID:       eventID,
+			Attempt:       attempt + 1,
+			Status:        "pending",
+			CreatedAt:     occurredAt,
+		}
+
 		e.log.Info("retrying webhook", "delivery_id", deliveryID, "attempt", attempt+1)
-		e.deliver(ctx, endpointID, &event)
+		if err := e.deliver(ctx, endpointID, &event, delivery, true); err != nil {
+			e.log.Error("webhook retry failed", "delivery_id", deliveryID, "error", err.Error())
+		}
 	}
 
 	return nil
