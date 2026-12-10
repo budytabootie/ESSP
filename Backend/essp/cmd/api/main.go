@@ -28,6 +28,7 @@ import (
 	"github.com/essp/essp/internal/modules/shipping"
 	"github.com/essp/essp/internal/modules/tax"
 	"github.com/essp/essp/internal/platform/admin"
+	"github.com/essp/essp/internal/platform/async"
 	"github.com/essp/essp/internal/platform/auth"
 	"github.com/essp/essp/internal/platform/middleware"
 	"github.com/essp/essp/internal/platform/tenant"
@@ -112,6 +113,7 @@ func main() {
 
 	// Initialize modules
 	paymentSvc := payment.NewService(db, log, scenarioEngine)
+	paymentSvc.SetEventPublisher(async.NewDBEventPublisher(db))
 	paymentHandler := payment.NewHandler(paymentSvc, log, db, providerRegistry)
 
 	// Initialize Stripe compatibility adapter

@@ -14,11 +14,12 @@ import (
 
 // outboxEvent represents an event from the outbox table
 type outboxEvent struct {
-	ID        string
-	TenantID  string
-	EventType string
-	Payload   []byte
-	CreatedAt time.Time
+	ID            string
+	TenantID      string
+	EnvironmentID string
+	EventType     string
+	Payload       []byte
+	CreatedAt     time.Time
 }
 
 // DatabaseOutboxProcessor processes outbox events for reliable delivery
@@ -43,7 +44,7 @@ func (p *DatabaseOutboxProcessor) SetWebhookEngine(engine *webhook.Engine) {
 func (p *DatabaseOutboxProcessor) ProcessOutboxEvents(ctx context.Context) error {
 	// Claim a batch of unprocessed events
 	rows, err := p.db.Query(ctx, `
-		SELECT id, tenant_id, event_type, payload, created_at
+		SELECT id, tenant_id, environment_id, event_type, payload, created_at
 		FROM outbox_events
 		WHERE processed_at IS NULL
 		ORDER BY created_at ASC
@@ -59,11 +60,15 @@ func (p *DatabaseOutboxProcessor) ProcessOutboxEvents(ctx context.Context) error
 	for rows.Next() {
 		var e outboxEvent
 		var tenantID uuid.UUID
-		if err := rows.Scan(&e.ID, &tenantID, &e.EventType, &e.Payload, &e.CreatedAt); err != nil {
+		var environmentID *uuid.UUID
+		if err := rows.Scan(&e.ID, &tenantID, &environmentID, &e.EventType, &e.Payload, &e.CreatedAt); err != nil {
 			p.log.Error("failed to scan outbox event", "error", err.Error())
 			continue
 		}
 		e.TenantID = tenantID.String()
+		if environmentID != nil {
+			e.EnvironmentID = environmentID.String()
+		}
 		events = append(events, e)
 	}
 
@@ -109,12 +114,12 @@ func (p *DatabaseOutboxProcessor) processEvent(ctx context.Context, e outboxEven
 	// Dispatch to webhook engine if available
 	if p.engine != nil {
 		event := &webhook.Event{
-			ID:            uuid.MustParse(e.ID),
-			TenantID:      uuid.MustParse(e.TenantID),
-			EnvironmentID: uuid.Nil, // Would need to be stored in payload or looked up
+			ID:            parseUUIDOrNil(e.ID),
+			TenantID:      parseUUIDOrNil(e.TenantID),
+			EnvironmentID: parseUUIDOrNil(e.EnvironmentID),
 			EventType:     e.EventType,
 			ResourceType:  getString(payload, "resource_type"),
-			ResourceID:    uuid.MustParse(getString(payload, "resource_id")),
+			ResourceID:    parseUUIDOrNil(getString(payload, "resource_id")),
 			Payload:       payload,
 			OccurredAt:    e.CreatedAt,
 		}
@@ -135,6 +140,18 @@ func (p *DatabaseOutboxProcessor) processEvent(ctx context.Context, e outboxEven
 	return nil
 }
 
+// parseUUIDOrNil parses s as a UUID, returning uuid.Nil when s is empty or invalid.
+func parseUUIDOrNil(s string) uuid.UUID {
+	if s == "" {
+		return uuid.Nil
+	}
+	id, err := uuid.Parse(s)
+	if err != nil {
+		return uuid.Nil
+	}
+	return id
+}
+
 // getString safely extracts a string from a map
 func getString(m map[string]interface{}, key string) string {
 	if v, ok := m[key]; ok {
@@ -143,6 +160,39 @@ func getString(m map[string]interface{}, key string) string {
 		}
 	}
 	return ""
+}
+
+// DBEventPublisher writes events directly to the outbox table. It is a slim
+// alternative to Processor for services (e.g. the API) that only produce events
+// and do not run the async processor themselves.
+type DBEventPublisher struct {
+	db *database.Pool
+}
+
+// NewDBEventPublisher creates a new database-backed event publisher.
+func NewDBEventPublisher(db *database.Pool) *DBEventPublisher {
+	return &DBEventPublisher{db: db}
+}
+
+// PublishEvent writes an event to the outbox. When payload["environment_id"] is
+// set, it is persisted so the dispatcher can match environment-scoped webhooks.
+func (p *DBEventPublisher) PublishEvent(ctx context.Context, tenantID, eventType string, payload map[string]interface{}) error {
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal payload: %w", err)
+	}
+
+	var environmentID *string
+	if env, ok := payload["environment_id"].(string); ok && env != "" {
+		environmentID = &env
+	}
+
+	_, err = p.db.Exec(ctx, `
+		INSERT INTO outbox_events (id, tenant_id, environment_id, event_type, payload, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, uuid.New().String(), tenantID, environmentID, eventType, payloadBytes, time.Now())
+
+	return err
 }
 
 // EventPublisher interface implementation for Processor
@@ -198,10 +248,15 @@ func (h *TransactionalOutboxHelper) WithOutboxEvent(ctx context.Context, tenantI
 		return fmt.Errorf("marshal payload: %w", err)
 	}
 
+	var environmentID *string
+	if env, ok := payload["environment_id"].(string); ok && env != "" {
+		environmentID = &env
+	}
+
 	_, err = tx.Exec(ctx, `
-		INSERT INTO outbox_events (id, tenant_id, event_type, payload, created_at)
-		VALUES ($1, $2, $3, $4, $5)
-	`, eventID, tenantID, eventType, payloadBytes, time.Now())
+		INSERT INTO outbox_events (id, tenant_id, environment_id, event_type, payload, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, eventID, tenantID, environmentID, eventType, payloadBytes, time.Now())
 	if err != nil {
 		return fmt.Errorf("insert outbox event: %w", err)
 	}

@@ -48,16 +48,18 @@ type Event struct {
 
 // Delivery represents a webhook delivery attempt
 type Delivery struct {
-	ID           uuid.UUID
-	EndpointID   uuid.UUID
-	EventID      uuid.UUID
-	Attempt      int
-	Status       string // pending, success, failed
-	StatusCode   int
-	ResponseBody string
-	Error        string
-	DeliveredAt  *time.Time
-	CreatedAt    time.Time
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	EnvironmentID uuid.UUID
+	EndpointID    uuid.UUID
+	EventID       uuid.UUID
+	Attempt       int
+	Status        string // pending, delivered, failed
+	StatusCode    int
+	ResponseBody  string
+	Error         string
+	DeliveredAt   *time.Time
+	CreatedAt     time.Time
 }
 
 // Dispatch sends event to all subscribed webhooks
@@ -121,12 +123,14 @@ func (e *Engine) deliver(ctx context.Context, endpointID uuid.UUID, event *Event
 
 	// Create delivery record
 	delivery := &Delivery{
-		ID:         uuid.New(),
-		EndpointID: endpointID,
-		EventID:    event.ID,
-		Attempt:    1,
-		Status:     "pending",
-		CreatedAt:  time.Now(),
+		ID:            uuid.New(),
+		TenantID:      event.TenantID,
+		EnvironmentID: event.EnvironmentID,
+		EndpointID:    endpointID,
+		EventID:       event.ID,
+		Attempt:       1,
+		Status:        "pending",
+		CreatedAt:     time.Now(),
 	}
 
 	// Prepare payload
@@ -168,7 +172,7 @@ func (e *Engine) deliver(ctx context.Context, endpointID uuid.UUID, event *Event
 	delivery.DeliveredAt = &now
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		delivery.Status = "success"
+		delivery.Status = "delivered"
 	} else {
 		delivery.Status = "failed"
 		delivery.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
@@ -196,22 +200,23 @@ func (e *Engine) sign(payload []byte, secret string) string {
 // saveDelivery persists delivery record
 func (e *Engine) saveDelivery(ctx context.Context, d *Delivery) error {
 	_, err := e.db.Exec(ctx, `
-		INSERT INTO webhook_deliveries (id, endpoint_id, event_id, attempt, status, status_code, response_body, error, delivered_at, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-	`, d.ID, d.EndpointID, d.EventID, d.Attempt, d.Status, d.StatusCode, d.ResponseBody, d.Error, d.DeliveredAt, d.CreatedAt)
+		INSERT INTO webhook_deliveries (id, tenant_id, environment_id, endpoint_id, event_id, attempt_number, status, response_status, response_body, error_message, delivered_at, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	`, d.ID, d.TenantID, d.EnvironmentID, d.EndpointID, d.EventID, d.Attempt, d.Status, d.StatusCode, d.ResponseBody, d.Error, d.DeliveredAt, d.CreatedAt)
 	return err
 }
 
-// RetryFailed retries failed webhook deliveries
+// RetryFailed retries failed webhook deliveries.
+// There is no separate webhook_events table; the event payload is recovered from
+// the matching, already-processed outbox event (outbox_events.id = delivery.event_id).
 func (e *Engine) RetryFailed(ctx context.Context, maxAttempts int) error {
-	// Find failed deliveries within retry window
 	rows, err := e.db.Query(ctx, `
-		SELECT wd.id, wd.endpoint_id, wd.event_id, wd.attempt,
-		       we.id, we.tenant_id, we.environment_id, we.event_type, we.resource_type, we.resource_id, we.payload, we.occurred_at
+		SELECT wd.id, wd.tenant_id, wd.environment_id, wd.endpoint_id, wd.event_id, wd.attempt_number,
+		       oe.event_type, oe.payload, oe.created_at
 		FROM webhook_deliveries wd
-		JOIN webhook_events we ON we.id = wd.event_id
+		JOIN outbox_events oe ON oe.id = wd.event_id
 		WHERE wd.status = 'failed'
-		  AND wd.attempt < $1
+		  AND wd.attempt_number < $1
 		  AND wd.created_at > NOW() - INTERVAL '24 hours'
 		ORDER BY wd.created_at ASC
 		LIMIT 100
@@ -222,19 +227,28 @@ func (e *Engine) RetryFailed(ctx context.Context, maxAttempts int) error {
 	defer rows.Close()
 
 	for rows.Next() {
-		var deliveryID, endpointID, eventID uuid.UUID
+		var deliveryID, tenantID, environmentID, endpointID, eventID uuid.UUID
 		var attempt int
-		var event Event
+		var eventType string
 		var payload []byte
+		var occurredAt time.Time
 
-		if err := rows.Scan(&deliveryID, &endpointID, &eventID, &attempt,
-			&event.ID, &event.TenantID, &event.EnvironmentID, &event.EventType,
-			&event.ResourceType, &event.ResourceID, &payload, &event.OccurredAt); err != nil {
+		if err := rows.Scan(&deliveryID, &tenantID, &environmentID, &endpointID, &eventID, &attempt,
+			&eventType, &payload, &occurredAt); err != nil {
 			e.log.Error("scan failed delivery", "error", err.Error())
 			continue
 		}
 
+		event := Event{
+			ID:            eventID,
+			TenantID:      tenantID,
+			EnvironmentID: environmentID,
+			EventType:     eventType,
+			OccurredAt:    occurredAt,
+		}
 		json.Unmarshal(payload, &event.Payload)
+		event.ResourceType = getStringField(event.Payload, "resource_type")
+		event.ResourceID = parseUUIDOrNil(getStringField(event.Payload, "resource_id"))
 
 		// Retry delivery
 		e.log.Info("retrying webhook", "delivery_id", deliveryID, "attempt", attempt+1)
@@ -242,6 +256,26 @@ func (e *Engine) RetryFailed(ctx context.Context, maxAttempts int) error {
 	}
 
 	return nil
+}
+
+// getStringField safely extracts a string value from an event payload map.
+func getStringField(m map[string]interface{}, key string) string {
+	if v, ok := m[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
+// parseUUIDOrNil parses s as a UUID, returning uuid.Nil when s is empty or invalid.
+func parseUUIDOrNil(s string) uuid.UUID {
+	if s == "" {
+		return uuid.Nil
+	}
+	id, err := uuid.Parse(s)
+	if err != nil {
+		return uuid.Nil
+	}
+	return id
 }
 
 // ponytail: basic webhook delivery. Add retry with backoff, batch delivery, circuit breaker when needed.

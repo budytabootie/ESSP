@@ -142,12 +142,18 @@ func (q *DatabaseJobQueue) Fail(ctx context.Context, jobID string, err error) er
 			WHERE id = $3
 		`, errorMsg, now, jobID)
 	} else {
-		// Schedule for retry
+		// Persist the incremented retry count and schedule with exponential backoff
+		// so retries actually advance (previously the in-memory increment was lost).
+		nextRetries := retries + 1
+		backoff := time.Duration(1<<uint(nextRetries-1)) * time.Second
+		if backoff > 5*time.Minute {
+			backoff = 5 * time.Minute
+		}
 		_, err = q.db.Exec(ctx, `
 			UPDATE async_jobs
-			SET status = 'pending', error = $1, updated_at = $2
-			WHERE id = $3
-		`, errorMsg, now, jobID)
+			SET status = 'pending', error = $1, retries = $2, scheduled_at = $3, updated_at = $4
+			WHERE id = $5
+		`, errorMsg, nextRetries, now.Add(backoff), now, jobID)
 	}
 	return err
 }
@@ -203,16 +209,16 @@ func (q *RedisJobQueue) Enqueue(ctx context.Context, job *Job) error {
 	}
 
 	jobData := map[string]interface{}{
-		"id":            job.ID,
-		"type":          job.Type,
-		"payload":       string(payloadBytes),
-		"priority":      job.Priority,
-		"retries":       job.Retries,
-		"max_retries":   job.MaxRetries,
-		"scheduled_at":  "",
-		"status":        "pending",
-		"created_at":    job.CreatedAt.Format(time.RFC3339),
-		"updated_at":    job.UpdatedAt.Format(time.RFC3339),
+		"id":           job.ID,
+		"type":         job.Type,
+		"payload":      string(payloadBytes),
+		"priority":     job.Priority,
+		"retries":      job.Retries,
+		"max_retries":  job.MaxRetries,
+		"scheduled_at": "",
+		"status":       "pending",
+		"created_at":   job.CreatedAt.Format(time.RFC3339),
+		"updated_at":   job.UpdatedAt.Format(time.RFC3339),
 	}
 
 	if job.ScheduledAt != nil {

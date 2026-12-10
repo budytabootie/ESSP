@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/essp/essp/internal/core/webhook"
 	"github.com/essp/essp/internal/infrastructure/database"
 	"github.com/essp/essp/internal/infrastructure/logger"
 	"github.com/google/uuid"
@@ -249,7 +250,9 @@ func (p *Processor) runScheduledProcessor(ctx context.Context) {
 	}
 }
 
-// PublishEvent publishes an event to the outbox for reliable delivery
+// PublishEvent publishes an event to the outbox for reliable delivery.
+// The environment is taken from the payload's "environment_id" when present so
+// the dispatcher can match the correct tenant/environment subscriptions.
 func (p *Processor) PublishEvent(ctx context.Context, tenantID, eventType string, payload map[string]interface{}) error {
 	eventID := uuid.New().String()
 	payloadBytes, err := json.Marshal(payload)
@@ -257,12 +260,25 @@ func (p *Processor) PublishEvent(ctx context.Context, tenantID, eventType string
 		return fmt.Errorf("marshal payload: %w", err)
 	}
 
+	var environmentID *string
+	if env, ok := payload["environment_id"].(string); ok && env != "" {
+		environmentID = &env
+	}
+
 	_, err = p.db.Exec(ctx, `
-		INSERT INTO outbox_events (id, tenant_id, event_type, payload, created_at)
-		VALUES ($1, $2, $3, $4, $5)
-	`, eventID, tenantID, eventType, payloadBytes, time.Now())
+		INSERT INTO outbox_events (id, tenant_id, environment_id, event_type, payload, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, eventID, tenantID, environmentID, eventType, payloadBytes, time.Now())
 
 	return err
+}
+
+// SetWebhookEngine wires the webhook engine into the outbox processor so
+// dispatched events are delivered to tenant webhook endpoints.
+func (p *Processor) SetWebhookEngine(engine *webhook.Engine) {
+	if proc, ok := p.outboxProc.(*DatabaseOutboxProcessor); ok {
+		proc.SetWebhookEngine(engine)
+	}
 }
 
 // randFloat64 returns a random float64 between 0 and 1

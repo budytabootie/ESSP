@@ -11,6 +11,11 @@ import (
 	"github.com/google/uuid"
 )
 
+// EventPublisher publishes domain events (e.g. to the outbox for webhooks).
+type EventPublisher interface {
+	PublishEvent(ctx context.Context, tenantID, eventType string, payload map[string]interface{}) error
+}
+
 // Service handles payment business logic
 type Service struct {
 	repo      *Repository
@@ -18,6 +23,7 @@ type Service struct {
 	scenario  *scenario.Engine
 	db        *database.Pool
 	log       *logger.Logger
+	publisher EventPublisher
 }
 
 // NewService creates a new payment service
@@ -28,6 +34,29 @@ func NewService(db *database.Pool, log *logger.Logger, scenarioEngine *scenario.
 		scenario: scenarioEngine,
 		db:       db,
 		log:      log,
+	}
+}
+
+// SetEventPublisher wires an optional event publisher used to emit lifecycle
+// events to the outbox. Safe to leave unset.
+func (s *Service) SetEventPublisher(p EventPublisher) {
+	s.publisher = p
+}
+
+// publish emits a lifecycle event if a publisher is configured. Failures are
+// logged but never fail the business operation.
+func (s *Service) publish(ctx context.Context, tenantID, environmentID uuid.UUID, eventType string, txID uuid.UUID, payload map[string]interface{}) {
+	if s.publisher == nil {
+		return
+	}
+	if payload == nil {
+		payload = map[string]interface{}{}
+	}
+	payload["environment_id"] = environmentID.String()
+	payload["resource_type"] = "payment_transaction"
+	payload["resource_id"] = txID.String()
+	if err := s.publisher.PublishEvent(ctx, tenantID.String(), eventType, payload); err != nil {
+		s.log.Warn("publish event failed", "event_type", eventType, "transaction_id", txID, "error", err.Error())
 	}
 }
 
@@ -81,6 +110,13 @@ func (s *Service) CreateTransaction(ctx context.Context, tenantID, environmentID
 			"error_code":    resp.ErrorCode,
 			"error_message": resp.ErrorMessage,
 		})
+		s.publish(ctx, tenantID, environmentID, "payment.failed", tx.ID, map[string]interface{}{
+			"status":        string(resp.Status),
+			"error_code":    resp.ErrorCode,
+			"error_message": resp.ErrorMessage,
+			"amount_minor":  req.AmountMinor,
+			"currency":      req.Currency,
+		})
 		return s.toResponse(tx), nil
 	}
 
@@ -92,6 +128,11 @@ func (s *Service) CreateTransaction(ctx context.Context, tenantID, environmentID
 	s.repo.RecordEvent(ctx, tenantID, tx.ID, "payment.authorized", StatusCreated, resp.Status, resp.RawResponse)
 
 	s.log.Info("payment authorized", "transaction_id", tx.ID, "auth_ref", resp.AuthorizationRef)
+	s.publish(ctx, tenantID, environmentID, "payment.authorized", tx.ID, map[string]interface{}{
+		"status":       string(resp.Status),
+		"amount_minor": req.AmountMinor,
+		"currency":     req.Currency,
+	})
 	return s.toResponse(tx), nil
 }
 
@@ -138,6 +179,11 @@ func (s *Service) CaptureTransaction(ctx context.Context, tenantID, id uuid.UUID
 	s.repo.RecordEvent(ctx, tenantID, tx.ID, "payment.captured", prevStatus, resp.Status, map[string]interface{}{
 		"captured_amount": amountMinor,
 	})
+	s.publish(ctx, tenantID, tx.EnvironmentID, "payment.captured", tx.ID, map[string]interface{}{
+		"status":          string(resp.Status),
+		"captured_amount": amountMinor,
+		"currency":        tx.Currency,
+	})
 
 	return s.toResponse(tx), nil
 }
@@ -166,6 +212,9 @@ func (s *Service) VoidTransaction(ctx context.Context, tenantID, id uuid.UUID) (
 	tx.TransitionTo(resp.Status)
 	s.repo.UpdateStatus(ctx, tx.ID, resp.Status, resp.AuthorizationRef, tx.CapturedAmountMinor, tx.RefundedAmountMinor)
 	s.repo.RecordEvent(ctx, tenantID, tx.ID, "payment.voided", prevStatus, resp.Status, nil)
+	s.publish(ctx, tenantID, tx.EnvironmentID, "payment.voided", tx.ID, map[string]interface{}{
+		"status": string(resp.Status),
+	})
 
 	return s.toResponse(tx), nil
 }
@@ -209,6 +258,11 @@ func (s *Service) RefundTransaction(ctx context.Context, tenantID, id uuid.UUID,
 		"refunded_amount": amountMinor,
 		"reason":          reason,
 	})
+	s.publish(ctx, tenantID, tx.EnvironmentID, "payment.refunded", tx.ID, map[string]interface{}{
+		"status":          string(newStatus),
+		"refunded_amount": amountMinor,
+		"currency":        tx.Currency,
+	})
 
 	return s.toResponse(tx), nil
 }
@@ -216,18 +270,18 @@ func (s *Service) RefundTransaction(ctx context.Context, tenantID, id uuid.UUID,
 // toResponse converts Transaction to TransactionResponse
 func (s *Service) toResponse(tx *Transaction) *TransactionResponse {
 	return &TransactionResponse{
-		TransactionID:     tx.ID.String(),
-		ReferenceID:       tx.ReferenceID,
-		Status:            tx.Status,
-		AmountMinor:       tx.AmountMinor,
-		Currency:          tx.Currency,
-		PaymentMethod:     tx.PaymentMethod,
-		AuthorizationRef:  tx.AuthorizationRef,
-		CapturedAmount:    tx.CapturedAmountMinor,
-		RefundedAmount:    tx.RefundedAmountMinor,
-		Environment:       "simulation",
-		CreatedAt:         tx.CreatedAt,
-		UpdatedAt:         tx.UpdatedAt,
-		Metadata:          tx.Metadata,
+		TransactionID:    tx.ID.String(),
+		ReferenceID:      tx.ReferenceID,
+		Status:           tx.Status,
+		AmountMinor:      tx.AmountMinor,
+		Currency:         tx.Currency,
+		PaymentMethod:    tx.PaymentMethod,
+		AuthorizationRef: tx.AuthorizationRef,
+		CapturedAmount:   tx.CapturedAmountMinor,
+		RefundedAmount:   tx.RefundedAmountMinor,
+		Environment:      "simulation",
+		CreatedAt:        tx.CreatedAt,
+		UpdatedAt:        tx.UpdatedAt,
+		Metadata:         tx.Metadata,
 	}
 }

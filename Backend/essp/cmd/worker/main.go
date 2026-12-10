@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/essp/essp/internal/core/webhook"
 	"github.com/essp/essp/internal/infrastructure/config"
 	"github.com/essp/essp/internal/infrastructure/database"
 	"github.com/essp/essp/internal/infrastructure/logger"
@@ -54,16 +55,21 @@ func main() {
 
 	// Initialize async processor
 	processor := async.NewProcessor(db, log, redisClient, async.ProcessorConfig{
-		PollInterval:      cfg.Async.PollInterval,
-		BatchSize:         cfg.Async.BatchSize,
-		MaxRetries:        cfg.Async.MaxRetries,
-		RetryBackoffBase:  cfg.Async.RetryBackoffBase,
-		RetryBackoffMax:   cfg.Async.RetryBackoffMax,
-		LockTTL:           cfg.Async.LockTTL,
-		EnableOutbox:      cfg.Async.EnableOutbox,
-		EnableWebhooks:    cfg.Async.EnableWebhooks,
-		EnableScheduled:   cfg.Async.EnableScheduled,
+		PollInterval:     cfg.Async.PollInterval,
+		BatchSize:        cfg.Async.BatchSize,
+		MaxRetries:       cfg.Async.MaxRetries,
+		RetryBackoffBase: cfg.Async.RetryBackoffBase,
+		RetryBackoffMax:  cfg.Async.RetryBackoffMax,
+		LockTTL:          cfg.Async.LockTTL,
+		EnableOutbox:     cfg.Async.EnableOutbox,
+		EnableWebhooks:   cfg.Async.EnableWebhooks,
+		EnableScheduled:  cfg.Async.EnableScheduled,
 	})
+
+	// Wire the webhook engine so dispatched outbox events reach tenant endpoints
+	if cfg.Async.EnableWebhooks {
+		processor.SetWebhookEngine(webhook.NewEngine(db, log))
+	}
 
 	// Start processor
 	if err := processor.Start(ctx); err != nil {
