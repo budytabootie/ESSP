@@ -41,7 +41,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } else {
             apiClient.clearToken();
           }
-        } catch (error) {
+        } catch {
+          // Invalid/expired token: drop it and fall through to the login page.
           apiClient.clearToken();
         }
       }

@@ -3,6 +3,7 @@
 -- Adds actual RLS policies for tenant isolation (defense-in-depth)
 
 -- Create function to get current tenant ID from session variable
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION current_tenant_id() RETURNS UUID AS $$
 BEGIN
     RETURN NULLIF(current_setting('app.current_tenant_id', true), '')::UUID;
@@ -10,7 +11,9 @@ EXCEPTION WHEN OTHERS THEN
     RETURN NULL;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
+-- +goose StatementEnd
 
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION current_environment_id() RETURNS UUID AS $$
 BEGIN
     RETURN NULLIF(current_setting('app.current_environment_id', true), '')::UUID;
@@ -18,6 +21,7 @@ EXCEPTION WHEN OTHERS THEN
     RETURN NULL;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
+-- +goose StatementEnd
 
 -- ============================================================
 -- RLS Policies for Platform Tables

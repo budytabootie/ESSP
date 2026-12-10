@@ -56,7 +56,7 @@ export default function EnvironmentsPage() {
         if (!mounted) return;
 
         if (tenantsRes.success && tenantsRes.data) {
-          const tenantList = tenantsRes.data.Data || [];
+          const tenantList = tenantsRes.data.data || [];
           setTenants(tenantList);
           if (tenantList.length > 0) {
             const firstTenantId = tenantList[0].id;
@@ -65,7 +65,7 @@ export default function EnvironmentsPage() {
             // Fetch environments for first tenant in parallel
             const envsRes = await apiClient.listEnvironments(firstTenantId);
             if (mounted && envsRes.success && envsRes.data) {
-              setEnvironments(envsRes.data.Data || []);
+              setEnvironments(envsRes.data.data || []);
             }
           }
         }
@@ -85,7 +85,7 @@ export default function EnvironmentsPage() {
         try {
           const response = await apiClient.listEnvironments(selectedTenant);
           if (mounted && response.success && response.data) {
-            setEnvironments(response.data.Data || []);
+            setEnvironments(response.data.data || []);
           }
         } catch (error) {
           console.error('Failed to fetch environments:', error);
@@ -118,7 +118,7 @@ export default function EnvironmentsPage() {
       // Refresh list
       const response = await apiClient.listEnvironments(selectedTenant);
       if (response.success && response.data) {
-        setEnvironments(response.data.Data || []);
+        setEnvironments(response.data.data || []);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
@@ -142,7 +142,7 @@ export default function EnvironmentsPage() {
         await apiClient.deleteEnvironment(selectedTenant, envId);
         const response = await apiClient.listEnvironments(selectedTenant);
         if (response.success && response.data) {
-          setEnvironments(response.data.Data || []);
+          setEnvironments(response.data.data || []);
         }
       } catch (error) {
         console.error('Failed to delete environment:', error);
@@ -184,13 +184,18 @@ export default function EnvironmentsPage() {
               )}
               <div className="space-y-2">
                 <Label htmlFor="name">Name</Label>
-                <Input
-                  id="name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Production"
-                  required
-                />
+                <Select value={formData.name} onValueChange={(value) => setFormData({ ...formData, name: value || '' })}>
+                  <SelectTrigger aria-label="Environment name">
+                    <SelectValue placeholder="Select environment" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="development">Development</SelectItem>
+                    <SelectItem value="testing">Testing</SelectItem>
+                    <SelectItem value="demo">Demo</SelectItem>
+                    <SelectItem value="sandbox">Sandbox</SelectItem>
+                    <SelectItem value="production">Production</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="slug">Slug</Label>
@@ -210,8 +215,8 @@ export default function EnvironmentsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="simulation">Simulation</SelectItem>
+                    <SelectItem value="provider_sandbox">Provider Sandbox</SelectItem>
                     <SelectItem value="live">Live</SelectItem>
-                    <SelectItem value="replay">Replay</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -223,8 +228,7 @@ export default function EnvironmentsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="inactive">Inactive</SelectItem>
-                    <SelectItem value="maintenance">Maintenance</SelectItem>
+                    <SelectItem value="disabled">Disabled</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

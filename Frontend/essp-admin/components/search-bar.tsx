@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useRef } from 'react';
 import { Input } from '@/components/ui/input';
 import { Search } from 'lucide-react';
 
@@ -10,13 +10,12 @@ interface SearchBarProps {
 }
 
 export function SearchBar({ value, onChange, placeholder = 'Search...', debounceMs = 300 }: SearchBarProps) {
-  const debouncedOnChange = useMemo(
-    () => {
-      let timeoutId: ReturnType<typeof setTimeout>;
-      return (val: string) => {
-        clearTimeout(timeoutId);
-        timeoutId = setTimeout(() => onChange(val), debounceMs);
-      };
+  const timeoutId = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const debouncedOnChange = useCallback(
+    (val: string) => {
+      clearTimeout(timeoutId.current);
+      timeoutId.current = setTimeout(() => onChange(val), debounceMs);
     },
     [onChange, debounceMs]
   );

@@ -12,26 +12,56 @@ export default function DashboardPage() {
     apiKeys: 0,
     transactions: 0,
   });
-  const [isPending, startTransition] = useTransition();
+  const [loading, setLoading] = useState(true);
+  const [, startTransition] = useTransition();
 
   useEffect(() => {
+    let mounted = true;
     const fetchStats = async () => {
       try {
-        const tenantsRes = await apiClient.listTenants(1, 100);
+        // Tenants, transactions and per-tenant data are independent; start
+        // them together, then count nested data once tenants resolve.
+        const [tenantsRes, txRes] = await Promise.all([
+          apiClient.listTenants(1, 100),
+          apiClient.listTransactions({ limit: 1 }),
+        ]);
+        if (!mounted) return;
+
+        const tenantList = tenantsRes.data?.data ?? [];
+        const environments = await Promise.all(
+          tenantList.map((t) =>
+            apiClient.listEnvironments(t.id).then((r) => r.data?.data ?? [])
+          )
+        );
+        const envCount = environments.reduce((sum, list) => sum + list.length, 0);
+        const envs = environments.flat();
+        const keyCounts = await Promise.all(
+          envs.flatMap((env) => {
+            const tenant = tenantList.find((t) => t.id === env.tenant_id);
+            return tenant
+              ? [apiClient.listAPIKeys(tenant.id, env.id).then((r) => r.data?.total ?? 0)]
+              : [];
+          })
+        );
+        if (!mounted) return;
+
         startTransition(() => {
           setStats({
-            tenants: tenantsRes.data?.total || 0,
-            environments: 0, // Will calculate from all tenants
-            apiKeys: 0,
-            transactions: 0,
+            tenants: tenantsRes.data?.total ?? 0,
+            environments: envCount,
+            apiKeys: keyCounts.reduce((sum, n) => sum + n, 0),
+            transactions: txRes.data?.total ?? 0,
           });
         });
       } catch (error) {
         console.error('Failed to fetch stats:', error);
+      } finally {
+        if (mounted) setLoading(false);
       }
     };
 
     fetchStats();
+    return () => { mounted = false; };
   }, []);
 
   const statCards = [
@@ -65,7 +95,7 @@ export default function DashboardPage() {
     },
   ];
 
-  if (isPending && stats.tenants === 0) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>

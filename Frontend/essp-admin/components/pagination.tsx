@@ -20,7 +20,7 @@ export function Pagination({ page, limit, total, onPageChange, onLimitChange }: 
   const handleLimitChange = useCallback((value: string | null) => onLimitChange(Number(value || '')), [onLimitChange]);
 
   return (
-    <div className="flex items-center justify-between px-2 py-4 overscroll-contain">
+    <div className="flex items-center justify-between px-2 py-4">
       <div className="flex items-center space-x-2">
         <p className="text-sm text-gray-700">
           Showing {startItem} to {endItem} of {total} results…

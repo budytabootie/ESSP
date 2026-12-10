@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { apiClient } from '@/lib/api-client';
-import { Search } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -12,46 +11,53 @@ import { Input } from '@/components/ui/input';
 
 interface AuditLog {
   id: string;
-  admin_id: string;
-  admin_username: string;
+  tenant_id: string | null;
+  actor_type: string;
+  actor_id: string | null;
   action: string;
   resource_type: string;
   resource_id: string;
-  details: string;
+  changes: Record<string, unknown> | null;
   ip_address: string;
-  user_agent: string;
   created_at: string;
 }
 
 export default function AuditLogsPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
-  const [isPending, startTransition] = useTransition();
+  const [loading, setLoading] = useState(true);
+  const [, startTransition] = useTransition();
   const [filterAction, setFilterAction] = useState('');
   const [filterResource, setFilterResource] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
+    let mounted = true;
     const fetchLogs = async () => {
       try {
         const response = await apiClient.listAuditLogs();
-        if (response.success && response.data) {
-          startTransition(() => setLogs(response.data.Data || []));
+        if (mounted && response.success && response.data) {
+          const list = response.data.data || [];
+          startTransition(() => setLogs(list));
         }
       } catch (error) {
         console.error('Failed to fetch audit logs:', error);
+      } finally {
+        if (mounted) setLoading(false);
       }
     };
 
     fetchLogs();
+    return () => { mounted = false; };
   }, []);
 
   const filteredLogs = logs.filter((log) => {
     const actionMatch = !filterAction || log.action === filterAction;
     const resourceMatch = !filterResource || log.resource_type === filterResource;
-    const searchMatch = !searchQuery ||
-      log.admin_username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.resource_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.ip_address.includes(searchQuery);
+    const query = searchQuery.toLowerCase();
+    const searchMatch = !query ||
+      log.actor_type.toLowerCase().includes(query) ||
+      (log.resource_id ?? '').toLowerCase().includes(query) ||
+      (log.ip_address ?? '').includes(searchQuery);
     return actionMatch && resourceMatch && searchMatch;
   });
 
@@ -67,7 +73,7 @@ export default function AuditLogsPage() {
     return variants[action] || 'secondary';
   };
 
-  if (isPending && logs.length === 0) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
@@ -160,7 +166,7 @@ export default function AuditLogsPage() {
                     <TableCell className="text-sm">
                       {new Date(log.created_at).toLocaleString()}
                     </TableCell>
-                    <TableCell className="font-medium">{log.admin_username}</TableCell>
+                    <TableCell className="font-medium">{log.actor_type}</TableCell>
                     <TableCell>
                       <Badge variant={getActionBadge(log.action)}>
                         {log.action}
@@ -168,9 +174,9 @@ export default function AuditLogsPage() {
                     </TableCell>
                     <TableCell className="font-mono text-sm">{log.resource_type}</TableCell>
                     <TableCell className="font-mono text-xs text-gray-600">
-                      {log.resource_id.substring(0, 8)}...
+                      {log.resource_id ? `${log.resource_id.slice(0, 8)}…` : '—'}
                     </TableCell>
-                    <TableCell className="text-sm">{log.ip_address}</TableCell>
+                    <TableCell className="text-sm">{log.ip_address || '—'}</TableCell>
                   </TableRow>
                 ))
               )}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -14,12 +14,12 @@ import { Search } from 'lucide-react';
 interface Transaction {
   id: string;
   tenant_id: string;
-  tenant_name: string;
+  tenant_name?: string;
   environment_id: string;
   module_id: string;
-  module_code: string;
+  module_code?: string;
   transaction_ref: string;
-  provider_ref: string;
+  provider_ref?: string;
   status: string;
   amount_minor: number;
   currency: string;
@@ -29,7 +29,7 @@ interface Transaction {
 
 export default function TransactionsPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [isPending, startTransition] = useTransition();
+  const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({
     tenant_id: '',
     module_id: '',
@@ -38,21 +38,24 @@ export default function TransactionsPage() {
     limit: 20,
   });
 
-  const fetchTransactions = async () => {
+  const fetchTransactions = useCallback(async () => {
+    setLoading(true);
     try {
       const response = await apiClient.listTransactions(filters);
       if (response.success && response.data) {
-        const data = response.data;
-        startTransition(() => setTransactions(data.transactions || []));
+        setTransactions(response.data.data || []);
       }
     } catch (error) {
       console.error('Failed to fetch transactions:', error);
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [filters]);
 
   useEffect(() => {
-    fetchTransactions();
-  }, [filters]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchTransactions();
+  }, [fetchTransactions]);
 
   const getStatusColor = (status: string) => {
     const colors: Record<string, string> = {
@@ -74,7 +77,7 @@ export default function TransactionsPage() {
     }).format(amount);
   };
 
-  if (isPending && transactions.length === 0) {
+  if (loading && transactions.length === 0) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900"></div>

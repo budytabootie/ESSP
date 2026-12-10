@@ -112,18 +112,19 @@ type ProviderConfiguration struct {
 
 // Scenario represents a scenario (admin view)
 type Scenario struct {
-	ID          uuid.UUID  `json:"id"`
-	TenantID    *uuid.UUID `json:"tenant_id,omitempty"` // null = system scenario
-	ModuleID    uuid.UUID  `json:"module_id"`
-	ModuleCode  string     `json:"module_code,omitempty"`
-	ProviderID  *uuid.UUID `json:"provider_id,omitempty"`
-	Code        string     `json:"code"`
-	Name        string     `json:"name"`
-	Description string     `json:"description"`
-	Scope       string     `json:"scope"` // system, tenant
-	Status      string     `json:"status"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	ID          uuid.UUID              `json:"id"`
+	TenantID    *uuid.UUID             `json:"tenant_id,omitempty"` // null = system scenario
+	ModuleID    uuid.UUID              `json:"module_id"`
+	ModuleCode  string                 `json:"module_code,omitempty"`
+	ProviderID  *uuid.UUID             `json:"provider_id,omitempty"`
+	Code        string                 `json:"code"`
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	Scope       string                 `json:"scope"` // system, tenant
+	Status      string                 `json:"status"`
+	Rules       map[string]interface{} `json:"rules"` // latest version definition
+	CreatedAt   time.Time              `json:"created_at"`
+	UpdatedAt   time.Time              `json:"updated_at"`
 }
 
 // ScenarioVersion represents a scenario version (admin view)
@@ -287,8 +288,11 @@ type CreateEnvironmentRequest struct {
 
 // UpdateEnvironmentRequest represents a request to update an environment
 type UpdateEnvironmentRequest struct {
-	Status        string `json:"status,omitempty"`
-	ExecutionMode string `json:"execution_mode,omitempty"`
+	Name          string                 `json:"name,omitempty"`
+	Slug          string                 `json:"slug,omitempty"`
+	Status        string                 `json:"status,omitempty"`
+	ExecutionMode string                 `json:"execution_mode,omitempty"`
+	Settings      map[string]interface{} `json:"settings,omitempty"`
 }
 
 // CreateAdminUserRequest represents a request to create an admin user
@@ -347,20 +351,21 @@ type CreateProviderConfigurationRequest struct {
 
 // CreateScenarioRequest represents a request to create a scenario
 type CreateScenarioRequest struct {
-	TenantID    *uuid.UUID `json:"tenant_id,omitempty"` // null = system scenario
-	ModuleID    uuid.UUID  `json:"module_id"`
-	ProviderID  *uuid.UUID `json:"provider_id,omitempty"`
-	Code        string     `json:"code"`
-	Name        string     `json:"name"`
-	Description string     `json:"description,omitempty"`
-	Scope       string     `json:"scope"` // system, tenant
+	TenantID    *uuid.UUID             `json:"tenant_id,omitempty"` // null = system scenario
+	ModuleID    uuid.UUID              `json:"module_id"`
+	ProviderID  *uuid.UUID             `json:"provider_id,omitempty"`
+	Code        string                 `json:"code"`
+	Name        string                 `json:"name"`
+	Description string                 `json:"description,omitempty"`
+	Rules       map[string]interface{} `json:"rules,omitempty"` // initial version definition
 }
 
 // UpdateScenarioRequest represents a request to update a scenario
 type UpdateScenarioRequest struct {
-	Name        string `json:"name,omitempty"`
-	Description string `json:"description,omitempty"`
-	Status      string `json:"status,omitempty"`
+	Name        string                 `json:"name,omitempty"`
+	Description string                 `json:"description,omitempty"`
+	Status      string                 `json:"status,omitempty"`
+	Rules       map[string]interface{} `json:"rules,omitempty"`
 }
 
 // CreateScenarioVersionRequest represents a request to create a scenario version

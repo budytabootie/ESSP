@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,7 +29,6 @@ interface Tenant {
 
 export default function TenantsPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [filteredTenants, setFilteredTenants] = useState<Tenant[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -37,45 +36,38 @@ export default function TenantsPage() {
   const [formData, setFormData] = useState({ name: '', slug: '', status: 'active' });
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [isPending, startTransition] = useTransition();
   const { page, limit, setLimit, goToPage } = usePagination(20);
 
-  const fetchTenants = async () => {
+  const fetchTenants = useCallback(async () => {
     try {
       const response = await apiClient.listTenants(page, limit);
       if (response.success && response.data) {
-        const data = response.data;
-        startTransition(() => {
-          setTenants(data.Data);
-          setFilteredTenants(data.Data);
-          setTotal(data.Total);
-        });
+        setTenants(response.data.data);
+        setTotal(response.data.total);
       } else if (!response.success) {
         toast.error('Failed to load tenants');
       }
     } catch (error) {
       console.error('Failed to fetch tenants:', error);
       toast.error('Failed to load tenants');
+    } finally {
+      setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchTenants();
   }, [page, limit]);
 
-  // Client-side filtering is fast for small datasets
-  // For larger datasets, consider server-side search via API
   useEffect(() => {
-    if (searchQuery) {
-      const filtered = tenants.filter(
-        (t) =>
-          t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          t.slug.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-      setFilteredTenants(filtered);
-    } else {
-      setFilteredTenants(tenants);
-    }
+    // Initial/param-driven fetch: state settles from async result.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchTenants();
+  }, [fetchTenants]);
+
+  // Client-side filtering is fast for small datasets (derived, not stored).
+  const filteredTenants = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    if (!q) return tenants;
+    return tenants.filter(
+      (t) => t.name.toLowerCase().includes(q) || t.slug.toLowerCase().includes(q)
+    );
   }, [searchQuery, tenants]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -120,7 +112,7 @@ export default function TenantsPage() {
     }
   };
 
-  if (isPending && tenants.length === 0) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
@@ -173,13 +165,13 @@ export default function TenantsPage() {
               <div className="space-y-2">
                 <Label htmlFor="status">Status</Label>
                 <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value || '' })}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Tenant status">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="active">Active</SelectItem>
                     <SelectItem value="suspended">Suspended</SelectItem>
-                    <SelectItem value="inactive">Inactive</SelectItem>
+                    <SelectItem value="disabled">Disabled</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

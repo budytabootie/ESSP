@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -145,13 +147,22 @@ func (s *AdminService) CreateEnvironment(ctx context.Context, tenantID uuid.UUID
 }
 
 // API Keys
-func (s *AdminService) ListAPIKeys(ctx context.Context, tenantID uuid.UUID, page, limit int) ([]*APIKey, int64, error) {
+func (s *AdminService) ListAPIKeys(ctx context.Context, tenantID uuid.UUID, envID *uuid.UUID, page, limit int) ([]*APIKey, int64, error) {
 	offset := (page - 1) * limit
-	rows, err := s.db.Query(ctx, `
+	query := `
 		SELECT id, tenant_id, environment_id, name, key_prefix, scopes, status, expires_at, last_used_at, created_at
-		FROM api_keys WHERE tenant_id = $1
-		ORDER BY created_at DESC LIMIT $2 OFFSET $3
-	`, tenantID, limit, offset)
+		FROM tenant_api_keys WHERE tenant_id = $1`
+	args := []interface{}{tenantID}
+	countQuery := `SELECT COUNT(*) FROM tenant_api_keys WHERE tenant_id = $1`
+	if envID != nil {
+		query += ` AND environment_id = $2`
+		countQuery += ` AND environment_id = $2`
+		args = append(args, *envID)
+	}
+	query += ` ORDER BY created_at DESC LIMIT $` + strconv.Itoa(len(args)+1) + ` OFFSET $` + strconv.Itoa(len(args)+2)
+	args = append(args, limit, offset)
+
+	rows, err := s.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -167,7 +178,8 @@ func (s *AdminService) ListAPIKeys(ctx context.Context, tenantID uuid.UUID, page
 	}
 
 	var total int64
-	s.db.QueryRow(ctx, `SELECT COUNT(*) FROM api_keys WHERE tenant_id = $1`, tenantID).Scan(&total)
+	countArgs := args[:len(args)-2]
+	s.db.QueryRow(ctx, countQuery, countArgs...).Scan(&total)
 	return keys, total, nil
 }
 
@@ -199,6 +211,9 @@ func (s *AdminService) CreateAPIKey(ctx context.Context, tenantID uuid.UUID, req
 		Status:        "active",
 		CreatedAt:     time.Now(),
 	}
+	if k.Scopes == nil {
+		k.Scopes = []string{}
+	}
 
 	if req.ExpiresAt != nil {
 		exp, _ := time.Parse(time.RFC3339, *req.ExpiresAt)
@@ -206,14 +221,14 @@ func (s *AdminService) CreateAPIKey(ctx context.Context, tenantID uuid.UUID, req
 	}
 
 	_, err = s.db.Exec(ctx, `
-		INSERT INTO api_keys (id, tenant_id, environment_id, name, key_prefix, key_hash, scopes, status, expires_at, created_at)
+		INSERT INTO tenant_api_keys (id, tenant_id, environment_id, name, key_prefix, key_hash, scopes, status, expires_at, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`, k.ID, k.TenantID, k.EnvironmentID, k.Name, k.KeyPrefix, string(hash), k.Scopes, k.Status, k.ExpiresAt, k.CreatedAt)
 	return fullKey, k, err
 }
 
 func (s *AdminService) RevokeAPIKey(ctx context.Context, tenantID, keyID uuid.UUID) error {
-	_, err := s.db.Exec(ctx, `UPDATE api_keys SET status = 'revoked' WHERE id = $1 AND tenant_id = $2`, keyID, tenantID)
+	_, err := s.db.Exec(ctx, `UPDATE tenant_api_keys SET status = 'revoked' WHERE id = $1 AND tenant_id = $2`, keyID, tenantID)
 	return err
 }
 
@@ -569,24 +584,56 @@ func (s *AdminService) ListProviders(ctx context.Context, moduleID *uuid.UUID) (
 }
 
 // Scenarios
+// scenarioSelect reads the scenario row plus the current published version's
+// definition. Rules are stored on scenario_versions (immutable per ADR-002),
+// not on the scenarios row, so the admin view aggregates them for display.
+const scenarioSelect = `
+	SELECT s.id, s.tenant_id, s.module_id, m.code, s.provider_id, s.code, s.name,
+	       COALESCE(s.description, ''), s.scope, s.status,
+	       COALESCE(
+	           (SELECT sv.definition FROM scenario_versions sv
+	            WHERE sv.scenario_id = s.id AND sv.status = 'published'
+	            ORDER BY sv.version DESC LIMIT 1),
+	           '{}'::jsonb
+	       ) AS rules,
+	       s.created_at, s.updated_at
+	FROM scenarios s
+	JOIN modules m ON m.id = s.module_id
+`
+
+func scanScenario(row interface {
+	Scan(dest ...interface{}) error
+}) (*Scenario, error) {
+	var sc Scenario
+	var rules []byte
+	if err := row.Scan(&sc.ID, &sc.TenantID, &sc.ModuleID, &sc.ModuleCode, &sc.ProviderID, &sc.Code,
+		&sc.Name, &sc.Description, &sc.Scope, &sc.Status, &rules, &sc.CreatedAt, &sc.UpdatedAt); err != nil {
+		return nil, err
+	}
+	sc.Rules = map[string]interface{}{}
+	if len(rules) > 0 {
+		if err := json.Unmarshal(rules, &sc.Rules); err != nil {
+			return nil, err
+		}
+	}
+	return &sc, nil
+}
+
 func (s *AdminService) ListScenarios(ctx context.Context, tenantID *uuid.UUID, page, limit int) ([]*Scenario, int64, error) {
 	offset := (page - 1) * limit
-	query := `
-		SELECT s.id, s.tenant_id, s.module_id, m.code, s.provider_id, s.code, s.name, s.description, s.scope, s.status, s.created_at, s.updated_at
-		FROM scenarios s
-		JOIN modules m ON m.id = s.module_id
-	`
-	args := []interface{}{limit, offset}
+	query := scenarioSelect
+	args := []interface{}{}
 	var total int64
 
 	if tenantID != nil {
-		query += ` WHERE s.tenant_id = $3 OR s.tenant_id IS NULL ORDER BY s.created_at DESC LIMIT $1 OFFSET $2`
+		query += ` WHERE s.tenant_id = $1 OR s.tenant_id IS NULL`
 		args = append(args, *tenantID)
 		s.db.QueryRow(ctx, `SELECT COUNT(*) FROM scenarios WHERE tenant_id = $1 OR tenant_id IS NULL`, *tenantID).Scan(&total)
 	} else {
-		query += ` ORDER BY s.created_at DESC LIMIT $1 OFFSET $2`
 		s.db.QueryRow(ctx, `SELECT COUNT(*) FROM scenarios`).Scan(&total)
 	}
+	query += ` ORDER BY s.created_at DESC LIMIT $` + strconv.Itoa(len(args)+1) + ` OFFSET $` + strconv.Itoa(len(args)+2)
+	args = append(args, limit, offset)
 
 	rows, err := s.db.Query(ctx, query, args...)
 	if err != nil {
@@ -596,24 +643,17 @@ func (s *AdminService) ListScenarios(ctx context.Context, tenantID *uuid.UUID, p
 
 	var scenarios []*Scenario
 	for rows.Next() {
-		var sc Scenario
-		if err := rows.Scan(&sc.ID, &sc.TenantID, &sc.ModuleID, &sc.ModuleCode, &sc.ProviderID, &sc.Code, &sc.Name, &sc.Description, &sc.Scope, &sc.Status, &sc.CreatedAt, &sc.UpdatedAt); err != nil {
+		sc, err := scanScenario(rows)
+		if err != nil {
 			return nil, 0, err
 		}
-		scenarios = append(scenarios, &sc)
+		scenarios = append(scenarios, sc)
 	}
 	return scenarios, total, nil
 }
 
 func (s *AdminService) GetScenario(ctx context.Context, id uuid.UUID) (*Scenario, error) {
-	var sc Scenario
-	err := s.db.QueryRow(ctx, `
-		SELECT s.id, s.tenant_id, s.module_id, m.code, s.provider_id, s.code, s.name, s.description, s.scope, s.status, s.created_at, s.updated_at
-		FROM scenarios s
-		JOIN modules m ON m.id = s.module_id
-		WHERE s.id = $1
-	`, id).Scan(&sc.ID, &sc.TenantID, &sc.ModuleID, &sc.ModuleCode, &sc.ProviderID, &sc.Code, &sc.Name, &sc.Description, &sc.Scope, &sc.Status, &sc.CreatedAt, &sc.UpdatedAt)
-	return &sc, err
+	return scanScenario(s.db.QueryRow(ctx, scenarioSelect+` WHERE s.id = $1`, id))
 }
 
 func (s *AdminService) CreateScenario(ctx context.Context, req CreateScenarioRequest) (*Scenario, error) {
@@ -623,22 +663,53 @@ func (s *AdminService) CreateScenario(ctx context.Context, req CreateScenarioReq
 		Code:        req.Code,
 		Name:        req.Name,
 		Description: req.Description,
-		Scope:       req.Scope,
 		Status:      "active",
+		Rules:       req.Rules,
 		CreatedAt:   time.Now(),
 		UpdatedAt:   time.Now(),
 	}
+	// Scope is derived from tenant_id: no tenant means a system scenario.
 	if req.TenantID != nil {
 		sc.TenantID = req.TenantID
+		sc.Scope = "tenant"
+	} else {
+		sc.Scope = "system"
 	}
 	if req.ProviderID != nil {
 		sc.ProviderID = req.ProviderID
 	}
-	_, err := s.db.Exec(ctx, `
+	if sc.Rules == nil {
+		sc.Rules = map[string]interface{}{}
+	}
+	rulesJSON, err := json.Marshal(sc.Rules)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO scenarios (id, tenant_id, module_id, provider_id, code, name, description, scope, status, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-	`, sc.ID, sc.TenantID, sc.ModuleID, sc.ProviderID, sc.Code, sc.Name, sc.Description, sc.Scope, sc.Status, sc.CreatedAt, sc.UpdatedAt)
-	return sc, err
+	`, sc.ID, sc.TenantID, sc.ModuleID, sc.ProviderID, sc.Code, sc.Name, sc.Description, sc.Scope, sc.Status, sc.CreatedAt, sc.UpdatedAt); err != nil {
+		return nil, err
+	}
+	// A scenario without a published version would be unusable by the engine,
+	// so create version 1 as published alongside it.
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO scenario_versions (id, scenario_id, version, status, definition, published_at, created_at, updated_at)
+		VALUES ($1, $2, 1, 'published', $3, $4, $4, $4)
+	`, uuid.New(), sc.ID, rulesJSON, time.Now()); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetScenario(ctx, sc.ID)
 }
 
 func (s *AdminService) UpdateScenario(ctx context.Context, id uuid.UUID, req UpdateScenarioRequest) (*Scenario, error) {
@@ -656,10 +727,44 @@ func (s *AdminService) UpdateScenario(ctx context.Context, id uuid.UUID, req Upd
 		sc.Status = req.Status
 	}
 	sc.UpdatedAt = time.Now()
-	_, err = s.db.Exec(ctx, `
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `
 		UPDATE scenarios SET name = $1, description = $2, status = $3, updated_at = $4 WHERE id = $5
-	`, sc.Name, sc.Description, sc.Status, sc.UpdatedAt, sc.ID)
-	return sc, err
+	`, sc.Name, sc.Description, sc.Status, sc.UpdatedAt, sc.ID); err != nil {
+		return nil, err
+	}
+
+	// Rules live in an immutable version. If the caller supplied new rules,
+	// publish a new version incremented from the highest existing version.
+	if req.Rules != nil {
+		rulesJSON, err := json.Marshal(req.Rules)
+		if err != nil {
+			return nil, err
+		}
+		var nextVersion int
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(MAX(version), 0) + 1 FROM scenario_versions WHERE scenario_id = $1
+		`, sc.ID).Scan(&nextVersion); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO scenario_versions (id, scenario_id, version, status, definition, published_at, created_at, updated_at)
+			VALUES ($1, $2, $3, 'published', $4, $5, $5, $5)
+		`, uuid.New(), sc.ID, nextVersion, rulesJSON, time.Now()); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetScenario(ctx, sc.ID)
 }
 
 func (s *AdminService) DeleteScenario(ctx context.Context, id uuid.UUID) error {
@@ -827,16 +932,25 @@ func (s *AdminService) UpdateEnvironment(ctx context.Context, tenantID, id uuid.
 	if err != nil {
 		return nil, err
 	}
+	if req.Name != "" {
+		e.Name = req.Name
+	}
+	if req.Slug != "" {
+		e.Slug = req.Slug
+	}
 	if req.Status != "" {
 		e.Status = req.Status
 	}
 	if req.ExecutionMode != "" {
 		e.ExecutionMode = req.ExecutionMode
 	}
+	if req.Settings != nil {
+		e.Settings = req.Settings
+	}
 	e.UpdatedAt = time.Now()
 	_, err = s.db.Exec(ctx, `
-		UPDATE environments SET status = $1, execution_mode = $2, updated_at = $3 WHERE id = $4
-	`, e.Status, e.ExecutionMode, e.UpdatedAt, e.ID)
+		UPDATE environments SET name = $1, slug = $2, status = $3, execution_mode = $4, settings = $5, updated_at = $6 WHERE id = $7
+	`, e.Name, e.Slug, e.Status, e.ExecutionMode, e.Settings, e.UpdatedAt, e.ID)
 	return &e, err
 }
 

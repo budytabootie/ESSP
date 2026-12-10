@@ -102,20 +102,8 @@ CREATE TABLE compliance_rules (
 CREATE INDEX idx_compliance_rules_version ON compliance_rules(ruleset_version_id);
 CREATE INDEX idx_compliance_rules_category ON compliance_rules(product_category);
 
--- ============================================================
--- 6. ADMIN SESSIONS (for token-based auth)
--- ============================================================
-CREATE TABLE admin_sessions (
-    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    admin_id            UUID NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
-    token               TEXT NOT NULL UNIQUE,
-    expires_at          TIMESTAMPTZ NOT NULL,
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_admin_sessions_token ON admin_sessions(token);
-CREATE INDEX idx_admin_sessions_admin ON admin_sessions(admin_id);
-CREATE INDEX idx_admin_sessions_expires ON admin_sessions(expires_at);
+-- NOTE: admin_sessions is created in 00001_initial_platform.sql, so it is
+-- intentionally not recreated here to avoid a duplicate table error.
 
 -- +goose Down
 DROP TABLE IF EXISTS compliance_rules;
@@ -123,4 +111,3 @@ DROP TABLE IF EXISTS customs_rules;
 DROP TABLE IF EXISTS tax_rules;
 DROP TABLE IF EXISTS ruleset_versions;
 DROP TABLE IF EXISTS rulesets;
-DROP TABLE IF EXISTS admin_sessions;

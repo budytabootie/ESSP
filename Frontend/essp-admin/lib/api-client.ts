@@ -12,13 +12,14 @@ interface ApiResponse<T> {
   };
 }
 
-// Backend returns paginated responses with this structure
+// Backend returns paginated responses with this envelope. `data` is always an
+// array (never null) via the backend's normalizeSlice helper.
 interface PaginatedResponse<T> {
-  Data: T[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
+  data: T[];
+  page: number;
+  limit: number;
+  total: number;
+  total_pages: number;
 }
 
 interface Tenant {
@@ -31,13 +32,7 @@ interface Tenant {
   updated_at: string;
 }
 
-interface TenantListResponse {
-  Data: Tenant[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
+type TenantListResponse = PaginatedResponse<Tenant>;
 
 interface Environment {
   id: string;
@@ -51,13 +46,7 @@ interface Environment {
   updated_at: string;
 }
 
-interface EnvironmentListResponse {
-  Data: Environment[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
+type EnvironmentListResponse = PaginatedResponse<Environment>;
 
 interface APIKey {
   id: string;
@@ -65,30 +54,38 @@ interface APIKey {
   environment_id: string;
   name: string;
   key_prefix: string;
-  scopes: string;
+  scopes: string[];
   status: string;
   expires_at: string | null;
   last_used_at: string | null;
   created_at: string;
 }
 
-interface APIKeyListResponse {
-  Data: APIKey[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
+type APIKeyListResponse = PaginatedResponse<APIKey>;
+
+interface Transaction {
+  id: string;
+  tenant_id: string;
+  tenant_name?: string;
+  environment_id: string;
+  module_id: string;
+  module_code?: string;
+  transaction_ref: string;
+  provider_ref?: string;
+  status: string;
+  amount_minor: number;
+  currency: string;
+  created_at: string;
+  updated_at: string;
 }
 
 interface APIKeyCreateResponse {
-  id: string;
   key: string;
   key_prefix: string;
-  name: string;
-  scopes: string;
-  status: string;
-  created_at: string;
+  api_key: APIKey;
 }
+
+type ModuleListResponse = PaginatedResponse<Module>;
 
 interface Module {
   id: string;
@@ -96,13 +93,7 @@ interface Module {
   name: string;
 }
 
-interface ModuleListResponse {
-  Data: Module[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
+type ProviderListResponse = PaginatedResponse<Provider>;
 
 interface Provider {
   id: string;
@@ -110,35 +101,19 @@ interface Provider {
   name: string;
 }
 
-interface ProviderListResponse {
-  Data: Provider[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
-
 interface ProviderConfig {
   id: string;
   tenant_id: string;
   environment_id: string;
-  module_id: string;
   provider_id: string;
-  config_data: string;
+  configuration: Record<string, unknown>;
   status: string;
   created_at: string;
   updated_at: string;
-  module_code?: string;
   provider_code?: string;
 }
 
-interface ProviderConfigListResponse {
-  Data: ProviderConfig[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
+type ProviderConfigListResponse = PaginatedResponse<ProviderConfig>;
 
 interface Scenario {
   id: string;
@@ -147,61 +122,43 @@ interface Scenario {
   code: string;
   name: string;
   description: string;
-  rules: string;
+  rules: Record<string, unknown>;
   status: string;
   created_at: string;
   module_code?: string;
 }
 
-interface ScenarioListResponse {
-  Data: Scenario[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
+type ScenarioListResponse = PaginatedResponse<Scenario>;
 
 interface Webhook {
   id: string;
   tenant_id: string;
   environment_id: string;
+  name: string;
   url: string;
   events: string;
-  secret: string;
+  secret_reference: string;
   status: string;
-  retry_count: number;
   created_at: string;
-  last_triggered_at: string | null;
+  updated_at: string;
 }
 
-interface WebhookListResponse {
-  Data: Webhook[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
+type WebhookListResponse = PaginatedResponse<Webhook>;
 
 interface AuditLog {
   id: string;
-  admin_id: string;
-  admin_username: string;
+  tenant_id: string | null;
+  actor_type: string;
+  actor_id: string | null;
   action: string;
   resource_type: string;
   resource_id: string;
-  details: string;
+  changes: Record<string, unknown> | null;
   ip_address: string;
-  user_agent: string;
   created_at: string;
 }
 
-interface AuditLogListResponse {
-  Data: AuditLog[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
+type AuditLogListResponse = PaginatedResponse<AuditLog>;
 
 interface AdminUser {
   id: string;
@@ -213,13 +170,7 @@ interface AdminUser {
   last_login_at: string | null;
 }
 
-interface AdminUserListResponse {
-  Data: AdminUser[];
-  Page: number;
-  Limit: number;
-  Total: number;
-  TotalPages: number;
-}
+type AdminUserListResponse = PaginatedResponse<AdminUser>;
 
 interface LoginResponse {
   token: string;
@@ -284,6 +235,11 @@ class ApiClient {
       ...options,
       headers,
     });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`HTTP ${response.status}: ${errorText}`);
+    }
 
     const data = await response.json();
     return data as ApiResponse<T>;
@@ -357,7 +313,13 @@ class ApiClient {
     });
   }
 
-  async updateEnvironment(tenantId: string, envId: string, data: any) {
+  async updateEnvironment(tenantId: string, envId: string, data: {
+    name?: string;
+    slug?: string;
+    execution_mode?: string;
+    status?: string;
+    settings?: Record<string, unknown>;
+  }) {
     return this.request<Environment>(`/admin/tenants/${tenantId}/environments/${envId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -408,7 +370,7 @@ class ApiClient {
     if (params?.page) query.set('page', params.page.toString());
     if (params?.limit) query.set('limit', params.limit.toString());
 
-    return this.request<{ transactions: any[]; total: number }>(`/admin/transactions?${query.toString()}`);
+    return this.request<PaginatedResponse<Transaction>>(`/admin/transactions?${query.toString()}`);
   }
 
   // Modules
@@ -421,19 +383,26 @@ class ApiClient {
     return this.request<ProviderListResponse>('/admin/providers');
   }
 
-  // Provider Configs
+  // Provider Configs (payload uses the backend field name `configuration`)
   async listProviderConfigs(tenantId: string, envId: string) {
     return this.request<ProviderConfigListResponse>(`/admin/tenants/${tenantId}/environments/${envId}/provider-configs`);
   }
 
-  async createProviderConfig(tenantId: string, envId: string, data: any) {
+  async createProviderConfig(tenantId: string, envId: string, data: {
+    provider_id: string;
+    configuration: Record<string, unknown>;
+    secret_reference?: string;
+  }) {
     return this.request<ProviderConfig>(`/admin/tenants/${tenantId}/environments/${envId}/provider-configs`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async updateProviderConfig(tenantId: string, envId: string, configId: string, data: any) {
+  async updateProviderConfig(tenantId: string, envId: string, configId: string, data: {
+    status?: string;
+    configuration?: Record<string, unknown>;
+  }) {
     return this.request<ProviderConfig>(`/admin/tenants/${tenantId}/environments/${envId}/provider-configs/${configId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -446,19 +415,31 @@ class ApiClient {
     });
   }
 
-  // Scenarios
+  // Scenarios (rules are versioned server-side; scope is derived from tenant_id)
   async listScenarios() {
     return this.request<ScenarioListResponse>('/admin/scenarios');
   }
 
-  async createScenario(data: any) {
+  async createScenario(data: {
+    tenant_id?: string | null;
+    module_id: string;
+    code: string;
+    name: string;
+    description?: string;
+    rules?: Record<string, unknown>;
+  }) {
     return this.request<Scenario>('/admin/scenarios', {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async updateScenario(scenarioId: string, data: any) {
+  async updateScenario(scenarioId: string, data: {
+    name?: string;
+    description?: string;
+    status?: string;
+    rules?: Record<string, unknown>;
+  }) {
     return this.request<Scenario>(`/admin/scenarios/${scenarioId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -471,19 +452,30 @@ class ApiClient {
     });
   }
 
-  // Webhooks
+  // Webhooks (backend expects name/url/events[])
   async listWebhooks(tenantId: string, envId: string) {
     return this.request<WebhookListResponse>(`/admin/tenants/${tenantId}/environments/${envId}/webhooks`);
   }
 
-  async createWebhook(tenantId: string, envId: string, data: any) {
+  async createWebhook(tenantId: string, envId: string, data: {
+    name: string;
+    url: string;
+    secret_reference?: string;
+    events?: string[];
+  }) {
     return this.request<Webhook>(`/admin/tenants/${tenantId}/environments/${envId}/webhooks`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async updateWebhook(tenantId: string, envId: string, webhookId: string, data: any) {
+  async updateWebhook(tenantId: string, envId: string, webhookId: string, data: {
+    name?: string;
+    url?: string;
+    status?: string;
+    secret_reference?: string;
+    events?: string[];
+  }) {
     return this.request<Webhook>(`/admin/tenants/${tenantId}/environments/${envId}/webhooks/${webhookId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -519,7 +511,12 @@ class ApiClient {
     });
   }
 
-  async updateAdminUser(userId: string, data: any) {
+  async updateAdminUser(userId: string, data: {
+    email?: string;
+    password?: string;
+    role?: string;
+    status?: string;
+  }) {
     return this.request<AdminUser>(`/admin/users/${userId}`, {
       method: 'PUT',
       body: JSON.stringify(data),

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -134,24 +135,32 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// For now, return the admin user from context
+	id, err := uuid.Parse(adminCtx.AdminID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Invalid admin id in token")
+		return
+	}
+	user, err := h.service.GetAdminUser(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Admin not found")
+		return
+	}
 	writeSuccess(w, http.StatusOK, AdminAuthMeResponse{
-		ID:        uuid.MustParse("00000000-0000-0000-0000-000000000001"),
-		Username:  adminCtx.Username,
-		Email:     adminCtx.Username + "@essp.local",
-		Role:      adminCtx.Role,
-		Status:    "active",
-		CreatedAt: time.Now(),
+		ID:        user.ID,
+		Username:  user.Username,
+		Email:     user.Email,
+		Role:      user.Role,
+		Status:    user.Status,
+		CreatedAt: user.CreatedAt,
 	})
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
-	// Get admin context from middleware
-	adminCtx := middleware.GetAdminAuthContext(r.Context())
-	if adminCtx != nil {
-		// Try to find admin by username and revoke token
-		// For simplicity, we'll just return success (client deletes token)
-		// In production, look up admin ID and call RevokeAdminToken
+	// Revoke the admin's token server-side so it can no longer be used.
+	if adminCtx := middleware.GetAdminAuthContext(r.Context()); adminCtx != nil {
+		if id, err := uuid.Parse(adminCtx.AdminID); err == nil {
+			_ = h.service.RevokeAdminToken(r.Context(), id)
+		}
 	}
 	writeSuccess(w, http.StatusOK, map[string]bool{"logged_out": true})
 }
@@ -217,6 +226,10 @@ func (h *Handler) UpdateTenant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
 		return
 	}
+	if err := validate("status", req.Status, validTenantStatus); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
+		return
+	}
 	tenant, err := h.service.UpdateTenant(r.Context(), id, req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
@@ -256,6 +269,14 @@ func (h *Handler) CreateEnvironment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "name, slug, and execution_mode are required")
 		return
 	}
+	if err := validate("name", req.Name, validEnvironmentName); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
+		return
+	}
+	if err := validate("execution_mode", req.ExecutionMode, validExecutionMode); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
+		return
+	}
 	env, err := h.service.CreateEnvironment(r.Context(), tenantID, req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
@@ -271,8 +292,18 @@ func (h *Handler) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_ID", "Invalid tenant ID")
 		return
 	}
+	// Environment scope is optional: the route can include {env_id} or not.
+	var envID *uuid.UUID
+	if envParam := chi.URLParam(r, "env_id"); envParam != "" {
+		parsed, err := uuid.Parse(envParam)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_ID", "Invalid environment ID")
+			return
+		}
+		envID = &parsed
+	}
 	params := parsePagination(r)
-	keys, total, err := h.service.ListAPIKeys(r.Context(), tenantID, params.Page, params.Limit)
+	keys, total, err := h.service.ListAPIKeys(r.Context(), tenantID, envID, params.Page, params.Limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -291,6 +322,11 @@ func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
 		return
 	}
+	// Environment-scoped routes carry env_id in the path; use it when the body
+	// omits environment_id.
+	if req.EnvironmentID == "" {
+		req.EnvironmentID = chi.URLParam(r, "env_id")
+	}
 	if req.Name == "" || req.EnvironmentID == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "name and environment_id are required")
 		return
@@ -301,8 +337,9 @@ func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeSuccess(w, http.StatusCreated, map[string]interface{}{
-		"key":     fullKey,
-		"api_key": key,
+		"key":        fullKey,
+		"key_prefix": key.KeyPrefix,
+		"api_key":    key,
 	})
 }
 
@@ -433,12 +470,26 @@ func parsePagination(r *http.Request) PaginationParams {
 func paginated(data interface{}, page, limit int, total int64) PaginatedResponse {
 	totalPages := int((total + int64(limit) - 1) / int64(limit))
 	return PaginatedResponse{
-		Data:       data,
+		Data:       normalizeSlice(data),
 		Page:       page,
 		Limit:      limit,
 		Total:      total,
 		TotalPages: totalPages,
 	}
+}
+
+// normalizeSlice guarantees the payload serializes as a JSON array, never
+// null. Services commonly return a nil slice when there are no rows; without
+// this, clients receive "data": null and every consumer needs a null guard.
+func normalizeSlice(data interface{}) interface{} {
+	if data == nil {
+		return []interface{}{}
+	}
+	v := reflect.ValueOf(data)
+	if v.Kind() == reflect.Slice && v.IsNil() {
+		return []interface{}{}
+	}
+	return data
 }
 
 func writeSuccess(w http.ResponseWriter, status int, data interface{}) {
@@ -493,6 +544,14 @@ func (h *Handler) CreateAdminUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
 		return
 	}
+	if req.Username == "" || req.Email == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "username, email and password are required")
+		return
+	}
+	if err := validate("role", req.Role, validAdminRole); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
+		return
+	}
 	user, err := h.service.CreateAdminUser(r.Context(), req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
@@ -510,6 +569,14 @@ func (h *Handler) UpdateAdminUser(w http.ResponseWriter, r *http.Request) {
 	var req UpdateAdminUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
+		return
+	}
+	if err := validate("role", req.Role, validAdminRole); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
+		return
+	}
+	if err := validate("status", req.Status, validAdminStatus); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
 		return
 	}
 	user, err := h.service.UpdateAdminUser(r.Context(), id, req)
@@ -540,7 +607,7 @@ func (h *Handler) ListModules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	writeSuccess(w, http.StatusOK, modules)
+	writeSuccess(w, http.StatusOK, paginated(modules, 1, len(modules), int64(len(modules))))
 }
 
 func (h *Handler) ListProviders(w http.ResponseWriter, r *http.Request) {
@@ -558,7 +625,7 @@ func (h *Handler) ListProviders(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	writeSuccess(w, http.StatusOK, providers)
+	writeSuccess(w, http.StatusOK, paginated(providers, 1, len(providers), int64(len(providers))))
 }
 
 // Scenarios
@@ -601,6 +668,10 @@ func (h *Handler) CreateScenario(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
 		return
 	}
+	if req.ModuleID == uuid.Nil || req.Code == "" || req.Name == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "module_id, code and name are required")
+		return
+	}
 	scenario, err := h.service.CreateScenario(r.Context(), req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
@@ -618,6 +689,10 @@ func (h *Handler) UpdateScenario(w http.ResponseWriter, r *http.Request) {
 	var req UpdateScenarioRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
+		return
+	}
+	if err := validate("status", req.Status, validScenarioStatus); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
 		return
 	}
 	scenario, err := h.service.UpdateScenario(r.Context(), id, req)
@@ -678,6 +753,10 @@ func (h *Handler) CreateWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
 		return
 	}
+	if req.Name == "" || req.URL == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "name and url are required")
+		return
+	}
 	webhook, err := h.service.CreateWebhook(r.Context(), tenantID, envID, req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
@@ -705,6 +784,10 @@ func (h *Handler) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	var req UpdateWebhookRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
+		return
+	}
+	if err := validate("status", req.Status, validResourceStatus); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
 		return
 	}
 	webhook, err := h.service.UpdateWebhook(r.Context(), tenantID, envID, id, req)
@@ -755,6 +838,14 @@ func (h *Handler) UpdateEnvironment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
 		return
 	}
+	if err := validate("status", req.Status, validEnvironmentStatus); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
+		return
+	}
+	if err := validate("execution_mode", req.ExecutionMode, validExecutionMode); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
+		return
+	}
 	env, err := h.service.UpdateEnvironment(r.Context(), tenantID, id, req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
@@ -801,6 +892,10 @@ func (h *Handler) UpdateProviderConfig(w http.ResponseWriter, r *http.Request) {
 	var req UpdateProviderConfigurationRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON body")
+		return
+	}
+	if err := validate("status", req.Status, validResourceStatus); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_VALUE", err.Error())
 		return
 	}
 	config, err := h.service.UpdateProviderConfig(r.Context(), tenantID, envID, id, req)

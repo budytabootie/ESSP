@@ -27,13 +27,14 @@ export default function DashboardLayout({
   const { admin, loading, logout } = useAuth();
   const router = useRouter();
 
+  // All hooks must run unconditionally, before any early return.
   useEffect(() => {
     if (!loading && !admin) {
       router.push('/login');
     }
   }, [admin, loading, router]);
 
-  if (loading) {
+  if (loading || !admin) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
@@ -42,10 +43,6 @@ export default function DashboardLayout({
         </div>
       </div>
     );
-  }
-
-  if (!admin) {
-    return null;
   }
 
   const navigation = [

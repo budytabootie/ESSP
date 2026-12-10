@@ -44,7 +44,8 @@ export default function AdminUsersPage() {
       try {
         const response = await apiClient.listAdminUsers();
         if (response.success && response.data) {
-          startTransition(() => setUsers(response.data.Data || []));
+          const list = response.data.data || [];
+          startTransition(() => setUsers(list));
         }
       } catch (error) {
         console.error('Failed to fetch admin users:', error);
@@ -66,7 +67,6 @@ export default function AdminUsersPage() {
     try {
       if (editingUser) {
         await apiClient.updateAdminUser(editingUser.id, {
-          username: formData.username,
           email: formData.email,
           role: formData.role,
           status: formData.status,
@@ -81,7 +81,7 @@ export default function AdminUsersPage() {
 
       const response = await apiClient.listAdminUsers();
       if (response.success && response.data) {
-        setUsers(response.data.Data || []);
+        setUsers(response.data.data || []);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
@@ -111,7 +111,7 @@ export default function AdminUsersPage() {
         await apiClient.deleteAdminUser(userId);
         const response = await apiClient.listAdminUsers();
         if (response.success && response.data) {
-          setUsers(response.data.Data || []);
+          setUsers(response.data.data || []);
         }
       } catch (error) {
         console.error('Failed to delete admin user:', error);
@@ -215,7 +215,7 @@ export default function AdminUsersPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="inactive">Inactive</SelectItem>
+                    <SelectItem value="disabled">Disabled</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

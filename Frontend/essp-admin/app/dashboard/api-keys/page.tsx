@@ -29,7 +29,7 @@ interface APIKey {
   id: string;
   name: string;
   key_prefix: string;
-  scopes: string;
+  scopes: string[];
   status: string;
   expires_at: string | null;
   last_used_at: string | null;
@@ -60,7 +60,7 @@ export default function APIKeysPage() {
         if (!mounted) return;
 
         if (tenantsRes.success && tenantsRes.data) {
-          const tenantList = tenantsRes.data.Data;
+          const tenantList = tenantsRes.data.data;
           setTenants(tenantList);
           if (tenantList.length > 0) {
             const firstTenantId = tenantList[0].id;
@@ -69,7 +69,7 @@ export default function APIKeysPage() {
             // Fetch environments for first tenant in parallel
             const envsRes = await apiClient.listEnvironments(firstTenantId);
             if (mounted && envsRes.success && envsRes.data) {
-              const envList = envsRes.data.Data;
+              const envList = envsRes.data.data;
               setEnvironments(envList);
               if (envList.length > 0) {
                 const firstEnvId = envList[0].id;
@@ -78,7 +78,7 @@ export default function APIKeysPage() {
                 // Fetch API keys for first tenant+env in parallel
                 const keysRes = await apiClient.listAPIKeys(firstTenantId, firstEnvId);
                 if (mounted && keysRes.success && keysRes.data) {
-                  setApiKeys(keysRes.data.Data);
+                  setApiKeys(keysRes.data.data);
                 }
               }
             }
@@ -100,7 +100,7 @@ export default function APIKeysPage() {
         try {
           const response = await apiClient.listEnvironments(selectedTenant);
           if (mounted && response.success && response.data) {
-            const envList = response.data.Data;
+            const envList = response.data.data;
             setEnvironments(envList);
             if (envList.length > 0) {
               startTransition(() => setSelectedEnv(envList[0].id));
@@ -125,7 +125,7 @@ export default function APIKeysPage() {
         try {
           const response = await apiClient.listAPIKeys(selectedTenant, selectedEnv);
           if (mounted && response.success && response.data) {
-            setApiKeys(response.data.Data);
+            setApiKeys(response.data.data);
           }
         } catch (error) {
           console.error('Failed to fetch API keys:', error);
@@ -159,8 +159,7 @@ export default function APIKeysPage() {
         // Refresh list
         const keysResponse = await apiClient.listAPIKeys(selectedTenant, selectedEnv);
         if (keysResponse.success && keysResponse.data) {
-        const data = keysResponse.data;
-        setApiKeys(data.Data);
+          setApiKeys(keysResponse.data.data);
         }
       } else {
         setError(response.error?.message || 'Failed to create API key');
@@ -176,7 +175,7 @@ export default function APIKeysPage() {
         await apiClient.revokeAPIKey(selectedTenant, selectedEnv, keyId);
         const response = await apiClient.listAPIKeys(selectedTenant, selectedEnv);
         if (response.success && response.data) {
-          setApiKeys(response.data.Data);
+          setApiKeys(response.data.data);
         }
       } catch (error) {
         console.error('Failed to revoke API key:', error);
@@ -370,7 +369,7 @@ export default function APIKeysPage() {
                     <TableCell>
                       <code className="text-sm bg-gray-100 px-2 py-1 rounded">{key.key_prefix}</code>
                     </TableCell>
-                    <TableCell className="text-sm">{key.scopes}</TableCell>
+                    <TableCell className="text-sm">{(key.scopes ?? []).join(', ')}</TableCell>
                     <TableCell>
                       <Badge variant={key.status === 'active' ? 'default' : 'secondary'}>
                         {key.status}

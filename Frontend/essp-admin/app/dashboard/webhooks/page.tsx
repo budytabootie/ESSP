@@ -27,13 +27,13 @@ interface Webhook {
   id: string;
   tenant_id: string;
   environment_id: string;
+  name: string;
   url: string;
   events: string;
-  secret: string;
+  secret_reference: string;
   status: string;
-  retry_count: number;
   created_at: string;
-  last_triggered_at: string | null;
+  updated_at: string;
 }
 
 export default function WebhooksPage() {
@@ -46,6 +46,7 @@ export default function WebhooksPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingWebhook, setEditingWebhook] = useState<Webhook | null>(null);
   const [formData, setFormData] = useState({
+    name: '',
     url: '',
     events: ['payment.authorized', 'payment.captured'],
     status: 'active',
@@ -70,7 +71,7 @@ export default function WebhooksPage() {
             // Fetch environments for first tenant in parallel
             const envsRes = await apiClient.listEnvironments(firstTenantId);
             if (mounted && envsRes.success && envsRes.data) {
-              const envList = envsRes.data.environments || [];
+              const envList = envsRes.data.data || [];
               setEnvironments(envList);
               if (envList.length > 0) {
                 const firstEnvId = envList[0].id;
@@ -79,7 +80,7 @@ export default function WebhooksPage() {
                 // Fetch webhooks for first tenant+env in parallel
                 const webhooksRes = await apiClient.listWebhooks(firstTenantId, firstEnvId);
                 if (mounted && webhooksRes.success && webhooksRes.data) {
-                  const webhookList = webhooksRes.data.webhooks || [];
+                  const webhookList = webhooksRes.data.data || [];
                   setWebhooks(webhookList);
                 }
               }
@@ -102,7 +103,7 @@ export default function WebhooksPage() {
         try {
           const response = await apiClient.listEnvironments(selectedTenant);
           if (mounted && response.success && response.data) {
-            const envList = response.data.environments || [];
+            const envList = response.data.data || [];
             setEnvironments(envList);
             if (envList.length > 0) {
               startTransition(() => setSelectedEnv(envList[0].id));
@@ -127,7 +128,7 @@ export default function WebhooksPage() {
         try {
           const response = await apiClient.listWebhooks(selectedTenant, selectedEnv);
           if (mounted && response.success && response.data) {
-            const webhookList = response.data.webhooks || [];
+            const webhookList = response.data.data || [];
             setWebhooks(webhookList);
           }
         } catch (error) {
@@ -150,19 +151,25 @@ export default function WebhooksPage() {
     }
 
     try {
+      const payload = {
+        name: formData.name.trim() || formData.url,
+        url: formData.url,
+        events: formData.events,
+        status: formData.status,
+      };
       if (editingWebhook) {
-        await apiClient.updateWebhook(selectedTenant, selectedEnv, editingWebhook.id, formData);
+        await apiClient.updateWebhook(selectedTenant, selectedEnv, editingWebhook.id, payload);
       } else {
-        await apiClient.createWebhook(selectedTenant, selectedEnv, formData);
+        await apiClient.createWebhook(selectedTenant, selectedEnv, payload);
       }
 
       setDialogOpen(false);
-      setFormData({ url: '', events: ['payment.authorized', 'payment.captured'], status: 'active' });
+      setFormData({ name: '', url: '', events: ['payment.authorized', 'payment.captured'], status: 'active' });
       setEditingWebhook(null);
 
       const response = await apiClient.listWebhooks(selectedTenant, selectedEnv);
       if (response.success && response.data) {
-        const webhookList = response.data.webhooks || [];
+        const webhookList = response.data.data || [];
         setWebhooks(webhookList);
       }
     } catch (err) {
@@ -173,8 +180,9 @@ export default function WebhooksPage() {
   const handleEdit = (webhook: Webhook) => {
     setEditingWebhook(webhook);
     setFormData({
+      name: webhook.name,
       url: webhook.url,
-      events: webhook.events.split(','),
+      events: webhook.events ? webhook.events.split(',') : [],
       status: webhook.status,
     });
     setDialogOpen(true);
@@ -186,7 +194,7 @@ export default function WebhooksPage() {
         await apiClient.deleteWebhook(selectedTenant, selectedEnv, webhookId);
         const response = await apiClient.listWebhooks(selectedTenant, selectedEnv);
         if (response.success && response.data) {
-          const webhookList = response.data.webhooks || [];
+          const webhookList = response.data.data || [];
           setWebhooks(webhookList);
         }
       } catch (error) {
@@ -223,7 +231,7 @@ export default function WebhooksPage() {
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
-            <Button onClick={() => { setEditingWebhook(null); setFormData({ url: '', events: ['payment.authorized', 'payment.captured'], status: 'active' }); }}>
+            <Button onClick={() => { setEditingWebhook(null); setFormData({ name: '', url: '', events: ['payment.authorized', 'payment.captured'], status: 'active' }); }}>
               <Plus className="w-4 h-4 mr-2" />
               New Webhook
             </Button>
@@ -239,6 +247,16 @@ export default function WebhooksPage() {
                 </Alert>
               )}
               <div className="space-y-2">
+                <Label htmlFor="name">Name</Label>
+                <Input
+                  id="name"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="Order events"
+                  required
+                />
+              </div>
+              <div className="space-y-2">
                 <Label htmlFor="url">Endpoint URL</Label>
                 <Input
                   id="url"
@@ -253,9 +271,10 @@ export default function WebhooksPage() {
                 <Label>Events to Subscribe</Label>
                 <div className="space-y-2 max-h-48 overflow-y-auto">
                   {availableEvents.map((event) => (
-                    <label key={event} className="flex items-center space-x-2">
+                    <div key={event} className="flex items-center space-x-2">
                       <input
                         type="checkbox"
+                        id={`event-${event}`}
                         checked={formData.events.includes(event)}
                         onChange={(e) => {
                           if (e.target.checked) {
@@ -266,8 +285,8 @@ export default function WebhooksPage() {
                         }}
                         className="rounded"
                       />
-                      <span className="text-sm font-mono">{event}</span>
-                    </label>
+                      <label htmlFor={`event-${event}`} className="text-sm font-mono cursor-pointer">{event}</label>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -279,7 +298,7 @@ export default function WebhooksPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="inactive">Inactive</SelectItem>
+                    <SelectItem value="disabled">Disabled</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -343,10 +362,10 @@ export default function WebhooksPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead>Name</TableHead>
                 <TableHead>URL</TableHead>
                 <TableHead>Events</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Last Triggered</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -360,21 +379,17 @@ export default function WebhooksPage() {
               ) : (
                 webhooks.map((webhook) => (
                   <TableRow key={webhook.id}>
+                    <TableCell className="font-medium">{webhook.name}</TableCell>
                     <TableCell className="font-mono text-sm max-w-xs truncate">
                       {webhook.url}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {webhook.events.split(',').length} events
+                      {webhook.events ? webhook.events.split(',').length : 0} events
                     </TableCell>
                     <TableCell>
                       <Badge variant={webhook.status === 'active' ? 'default' : 'secondary'}>
                         {webhook.status}
                       </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {webhook.last_triggered_at
-                        ? new Date(webhook.last_triggered_at).toLocaleString()
-                        : 'Never'}
                     </TableCell>
                     <TableCell className="text-right space-x-2">
                       <Button variant="ghost" size="icon" onClick={() => handleEdit(webhook)}>

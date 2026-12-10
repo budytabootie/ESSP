@@ -4,6 +4,7 @@
 -- Get module IDs
 -- Note: Using DO block for conditional inserts
 
+-- +goose StatementBegin
 DO $$
 DECLARE
     currency_module_id UUID;
@@ -81,6 +82,7 @@ BEGIN
         END IF;
     END IF;
 END $$;
+-- +goose StatementEnd
 
 -- +goose Down
 DELETE FROM scenario_versions WHERE scenario_id IN (SELECT id FROM scenarios WHERE code IN ('currency.standard', 'notification.standard', 'identity.standard'));

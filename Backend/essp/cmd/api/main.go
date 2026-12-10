@@ -271,10 +271,13 @@ func main() {
 			r.Put("/tenants/{tenant_id}/environments/{id}", adminHandler.UpdateEnvironment)
 			r.Delete("/tenants/{tenant_id}/environments/{id}", adminHandler.DeleteEnvironment)
 
-			// API Keys
+			// API Keys (tenant-scoped, and environment-scoped for the dashboard)
 			r.Get("/tenants/{tenant_id}/api-keys", adminHandler.ListAPIKeys)
 			r.Post("/tenants/{tenant_id}/api-keys", adminHandler.CreateAPIKey)
 			r.Delete("/tenants/{tenant_id}/api-keys/{key_id}", adminHandler.RevokeAPIKey)
+			r.Get("/tenants/{tenant_id}/environments/{env_id}/api-keys", adminHandler.ListAPIKeys)
+			r.Post("/tenants/{tenant_id}/environments/{env_id}/api-keys", adminHandler.CreateAPIKey)
+			r.Delete("/tenants/{tenant_id}/environments/{env_id}/api-keys/{key_id}", adminHandler.RevokeAPIKey)
 
 			// Provider Configurations
 			r.Get("/tenants/{tenant_id}/environments/{env_id}/provider-configs", adminHandler.ListProviderConfigs)

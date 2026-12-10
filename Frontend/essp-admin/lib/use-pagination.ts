@@ -1,11 +1,5 @@
 import { useState, useCallback } from 'react';
 
-interface PaginationOptions {
-  page: number;
-  limit: number;
-  total: number;
-}
-
 export function usePagination(initialLimit = 20) {
   const [page, setPage] = useState(() => 1);
   const [limit, setLimit] = useState(() => initialLimit);

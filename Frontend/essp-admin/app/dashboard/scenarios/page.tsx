@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,7 +31,7 @@ interface Scenario {
   code: string;
   name: string;
   description: string;
-  rules: string;
+  rules: Record<string, unknown>;
   status: string;
   created_at: string;
   module_code?: string;
@@ -43,7 +43,7 @@ export default function ScenariosPage() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<string>('global');
   const [selectedModule, setSelectedModule] = useState('');
-  const [isPending, startTransition] = useTransition();
+  const [loadingScenario, setLoadingScenario] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingScenario, setEditingScenario] = useState<Scenario | null>(null);
   const [formData, setFormData] = useState({
@@ -67,36 +67,38 @@ export default function ScenariosPage() {
         ]);
 
         if (tenantsRes.success && tenantsRes.data) {
-          setTenants(tenantsRes.data.Data);
+          setTenants(tenantsRes.data.data);
         }
 
         if (modulesRes.success && modulesRes.data) {
-          setModules(modulesRes.data.Data);
+          setModules(modulesRes.data.data);
         }
 
         if (scenariosRes.success && scenariosRes.data) {
-          setScenarios(scenariosRes.data.Data || []);
+          setScenarios(scenariosRes.data.data || []);
         }
       } catch (error) {
         console.error('Failed to fetch initial data:', error);
+      } finally {
+        setLoadingScenario(false);
       }
     };
 
     fetchInitialData();
   }, []);
 
-  const filteredScenarios = scenarios.filter((s) => {
+  const filteredScenarios = useMemo(() => scenarios.filter((s) => {
     const tenantMatch = selectedTenant === 'global' ? !s.tenant_id : s.tenant_id === selectedTenant;
     const moduleMatch = !selectedModule || s.module_id === selectedModule;
     return tenantMatch && moduleMatch;
-  });
+  }), [scenarios, selectedTenant, selectedModule]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
     try {
-      let rules = {};
+      let rules: Record<string, unknown> = {};
       try {
         rules = JSON.parse(formData.rules);
       } catch {
@@ -104,16 +106,22 @@ export default function ScenariosPage() {
         return;
       }
 
-      const payload = {
-        ...formData,
-        tenant_id: formData.tenant_id || null,
-        rules,
-      };
-
       if (editingScenario) {
-        await apiClient.updateScenario(editingScenario.id, payload);
+        await apiClient.updateScenario(editingScenario.id, {
+          name: formData.name,
+          description: formData.description,
+          status: formData.status,
+          rules,
+        });
       } else {
-        await apiClient.createScenario(payload);
+        await apiClient.createScenario({
+          tenant_id: formData.tenant_id || null,
+          module_id: formData.module_id,
+          code: formData.code,
+          name: formData.name,
+          description: formData.description,
+          rules,
+        });
       }
 
       setDialogOpen(false);
@@ -122,7 +130,7 @@ export default function ScenariosPage() {
 
       const response = await apiClient.listScenarios();
       if (response.success && response.data) {
-        setScenarios(response.data.Data || []);
+        setScenarios(response.data.data || []);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
@@ -137,8 +145,8 @@ export default function ScenariosPage() {
       code: scenario.code,
       name: scenario.name,
       description: scenario.description,
-      rules: scenario.rules,
       status: scenario.status,
+      rules: JSON.stringify(scenario.rules ?? {}, null, 2),
     });
     setDialogOpen(true);
   };
@@ -149,7 +157,7 @@ export default function ScenariosPage() {
         await apiClient.deleteScenario(scenarioId);
         const response = await apiClient.listScenarios();
         if (response.success && response.data) {
-          setScenarios(response.data.Data || []);
+          setScenarios(response.data.data || []);
         }
       } catch (error) {
         console.error('Failed to delete scenario:', error);
@@ -157,7 +165,7 @@ export default function ScenariosPage() {
     }
   };
 
-  if (isPending && scenarios.length === 0) {
+  if (loadingScenario && scenarios.length === 0) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
@@ -239,7 +247,7 @@ export default function ScenariosPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="active">Active</SelectItem>
-                      <SelectItem value="inactive">Inactive</SelectItem>
+                      <SelectItem value="disabled">Disabled</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
