@@ -9,9 +9,15 @@ Thumbs.db
 
 # Local Claude settings (project CLAUDE.md stays tracked)
 .claude/settings.local.json
+# Project-local skill copies (duplicates of ~/.claude/skills)
+.claude/skills/
 
 # Backup / editor temp files
 *~
+
+# Scratch artifacts
+product-data-extract.txt
+sheradiva-bundle.js
 
 # --- Go backend (Backend/essp) ---
 # Binaries and build output
