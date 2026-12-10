@@ -3,15 +3,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { PageHeader } from '@/components/page-header';
+import { DataTableCard } from '@/components/data-table-card';
+import { StatusBadge } from '@/components/status-badge';
+import { EmptyState } from '@/components/empty-state';
 
 interface Tenant {
   id: string;
@@ -165,235 +167,222 @@ export default function ScenariosPage() {
     }
   };
 
-  if (loadingScenario && scenarios.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Scenarios</h1>
-          <p className="mt-2 text-gray-600">Define simulation scenarios for testing</p>
-        </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={() => { setEditingScenario(null); setFormData({ tenant_id: '', module_id: '', code: '', name: '', description: '', rules: '{}', status: 'active' }); }}>
-              <Plus className="w-4 h-4 mr-2" />
-              New Scenario
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>{editingScenario ? 'Edit Scenario' : 'Create Scenario'}</DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {error && (
-                <Alert variant="destructive">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="tenant_id">Tenant (optional for global)</Label>
-                <Select value={formData.tenant_id} onValueChange={(value) => setFormData({ ...formData, tenant_id: value || '' })}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Global scenario" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="">Global</SelectItem>
-                    {tenants.map((tenant) => (
-                      <SelectItem key={tenant.id} value={tenant.id}>
-                        {tenant.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="module_id">Module</Label>
-                <Select value={formData.module_id} onValueChange={(value) => setFormData({ ...formData, module_id: value || '' })}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select module" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {modules.map((module) => (
-                      <SelectItem key={module.id} value={module.id}>
-                        {module.name} ({module.code})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
+      <PageHeader
+        title="Scenarios"
+        description="Define simulation scenarios for testing."
+        actions={
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button onClick={() => { setEditingScenario(null); setFormData({ tenant_id: '', module_id: '', code: '', name: '', description: '', rules: '{}', status: 'active' }); }}>
+                <Plus className="w-4 h-4" />
+                New Scenario
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>{editingScenario ? 'Edit Scenario' : 'Create Scenario'}</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
                 <div className="space-y-2">
-                  <Label htmlFor="code">Code</Label>
+                  <Label htmlFor="tenant_id">Tenant (optional for global)</Label>
+                  <Select value={formData.tenant_id} onValueChange={(value) => setFormData({ ...formData, tenant_id: value || '' })}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Global scenario" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="">Global</SelectItem>
+                      {tenants.map((tenant) => (
+                        <SelectItem key={tenant.id} value={tenant.id}>
+                          {tenant.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="module_id">Module</Label>
+                  <Select value={formData.module_id} onValueChange={(value) => setFormData({ ...formData, module_id: value || '' })}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select module" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {modules.map((module) => (
+                        <SelectItem key={module.id} value={module.id}>
+                          {module.name} ({module.code})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="code">Code</Label>
+                    <Input
+                      id="code"
+                      value={formData.code}
+                      onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                      placeholder="payment.success"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="status">Status</Label>
+                    <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value || '' })}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="active">Active</SelectItem>
+                        <SelectItem value="disabled">Disabled</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="name">Name</Label>
                   <Input
-                    id="code"
-                    value={formData.code}
-                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                    placeholder="payment.success"
+                    id="name"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    placeholder="Successful Payment"
                     required
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="status">Status</Label>
-                  <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value || '' })}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="active">Active</SelectItem>
-                      <SelectItem value="disabled">Disabled</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <Label htmlFor="description">Description</Label>
+                  <Input
+                    id="description"
+                    value={formData.description}
+                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                    placeholder="Simulates a successful payment authorization"
+                  />
                 </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="name">Name</Label>
-                <Input
-                  id="name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Successful Payment"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="description">Description</Label>
-                <Input
-                  id="description"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Simulates a successful payment authorization"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="rules">Rules (JSON)</Label>
-                <textarea
-                  id="rules"
-                  value={formData.rules}
-                  onChange={(e) => setFormData({ ...formData, rules: e.target.value })}
-                  className="w-full h-32 px-3 py-2 border rounded-md font-mono text-sm"
-                  placeholder='{"status": "authorized", "delay_ms": 100}'
-                  required
-                />
-              </div>
-              <div className="flex justify-end space-x-2">
-                <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit">
-                  {editingScenario ? 'Update' : 'Create'}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
+                <div className="space-y-2">
+                  <Label htmlFor="rules">Rules (JSON)</Label>
+                  <textarea
+                    id="rules"
+                    value={formData.rules}
+                    onChange={(e) => setFormData({ ...formData, rules: e.target.value })}
+                    className="w-full h-32 px-3 py-2 border rounded-md font-mono text-sm"
+                    placeholder='{"status": "authorized", "delay_ms": 100}'
+                    required
+                  />
+                </div>
+                <div className="flex justify-end space-x-2">
+                  <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit">
+                    {editingScenario ? 'Update' : 'Create'}
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        }
+      />
 
-      {/* Filters */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Scope</Label>
-              <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="global">Global Scenarios</SelectItem>
-                  {tenants.map((tenant) => (
-                    <SelectItem key={tenant.id} value={tenant.id}>
-                      {tenant.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Module</Label>
-              <Select value={selectedModule} onValueChange={(value) => setSelectedModule(value || '')}>
-                <SelectTrigger>
-                  <SelectValue placeholder="All modules" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">All</SelectItem>
-                  {modules.map((module) => (
-                    <SelectItem key={module.id} value={module.id}>
-                      {module.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+      <DataTableCard
+        title="Scenarios"
+        description={`${filteredScenarios.length} scenario${filteredScenarios.length === 1 ? '' : 's'}`}
+        toolbar={
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
+              <SelectTrigger className="w-48" aria-label="Scope">
+                <SelectValue>
+                  {(v: string) => v === 'global' ? 'Global scenarios' : (tenants.find(t => t.id === v)?.name ?? 'Global scenarios')}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="global">Global scenarios</SelectItem>
+                {tenants.map((tenant) => (
+                  <SelectItem key={tenant.id} value={tenant.id}>
+                    {tenant.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={selectedModule} onValueChange={(value) => setSelectedModule(value || '')}>
+              <SelectTrigger className="w-48" aria-label="Module">
+                <SelectValue placeholder="All modules" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">All modules</SelectItem>
+                {modules.map((module) => (
+                  <SelectItem key={module.id} value={module.id}>
+                    {module.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Scenarios Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Scenarios ({filteredScenarios.length})</CardTitle>
-        </CardHeader>
-        <CardContent>
+        }
+      >
+        {loadingScenario ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
+            ))}
+          </div>
+        ) : filteredScenarios.length === 0 ? (
+          <EmptyState
+            icon={Layers}
+            title="No scenarios found"
+            description="Create a scenario to simulate module behavior."
+          />
+        ) : (
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Code</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Code</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Module</TableHead>
                 <TableHead>Scope</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="pr-4 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredScenarios.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-center text-gray-500">
-                    No scenarios found
+              {filteredScenarios.map((scenario) => (
+                <TableRow key={scenario.id}>
+                  <TableCell className="pl-4 font-mono text-sm">{scenario.code}</TableCell>
+                  <TableCell className="font-medium">{scenario.name}</TableCell>
+                  <TableCell>
+                    <code className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                      {scenario.module_code || scenario.module_id}
+                    </code>
+                  </TableCell>
+                  <TableCell>
+                    <span className="text-sm text-muted-foreground">{scenario.tenant_id ? 'Tenant' : 'Global'}</span>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={scenario.status} />
+                  </TableCell>
+                  <TableCell className="tabular text-muted-foreground">{new Date(scenario.created_at).toLocaleDateString()}</TableCell>
+                  <TableCell className="pr-4 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(scenario)} aria-label="Edit scenario">
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(scenario.id)} aria-label="Delete scenario">
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
-              ) : (
-                filteredScenarios.map((scenario) => (
-                  <TableRow key={scenario.id}>
-                    <TableCell className="font-mono text-sm">{scenario.code}</TableCell>
-                    <TableCell className="font-medium">{scenario.name}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{scenario.module_code || scenario.module_id}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={scenario.tenant_id ? 'default' : 'secondary'}>
-                        {scenario.tenant_id ? 'Tenant' : 'Global'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={scenario.status === 'active' ? 'default' : 'secondary'}>
-                        {scenario.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{new Date(scenario.created_at).toLocaleDateString()}</TableCell>
-                    <TableCell className="text-right space-x-2">
-                      <Button variant="ghost" size="icon" onClick={() => handleEdit(scenario)}>
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete(scenario.id)}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        )}
+      </DataTableCard>
     </div>
   );
 }

@@ -1,171 +1,134 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
-import { Users, Server, Key, Activity } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { StatCard } from '@/components/stat-card';
+import { DataTableCard } from '@/components/data-table-card';
+import { StatusBadge } from '@/components/status-badge';
+import { EmptyState } from '@/components/empty-state';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { buttonVariants } from '@/components/ui/button';
+import { cn } from 'cn';
+import { Users, Server, Key, Activity, ArrowRight, Receipt } from 'lucide-react';
+
+interface RecentTx {
+  id: string;
+  transaction_ref: string;
+  tenant_name?: string;
+  status: string;
+  amount_minor: number;
+  currency: string;
+  created_at: string;
+}
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState({
-    tenants: 0,
-    environments: 0,
-    apiKeys: 0,
-    transactions: 0,
-  });
+  const [stats, setStats] = useState({ tenants: 0, environments: 0, apiKeys: 0, transactions: 0 });
+  const [recent, setRecent] = useState<RecentTx[]>([]);
   const [loading, setLoading] = useState(true);
-  const [, startTransition] = useTransition();
 
   useEffect(() => {
     let mounted = true;
-    const fetchStats = async () => {
+    const fetchAll = async () => {
       try {
-        // Tenants, transactions and per-tenant data are independent; start
-        // them together, then count nested data once tenants resolve.
         const [tenantsRes, txRes] = await Promise.all([
           apiClient.listTenants(1, 100),
-          apiClient.listTransactions({ limit: 1 }),
+          apiClient.listTransactions({ limit: 5 }),
         ]);
         if (!mounted) return;
 
         const tenantList = tenantsRes.data?.data ?? [];
         const environments = await Promise.all(
-          tenantList.map((t) =>
-            apiClient.listEnvironments(t.id).then((r) => r.data?.data ?? [])
-          )
+          tenantList.map((t) => apiClient.listEnvironments(t.id).then((r) => r.data?.data ?? []))
         );
-        const envCount = environments.reduce((sum, list) => sum + list.length, 0);
         const envs = environments.flat();
         const keyCounts = await Promise.all(
           envs.flatMap((env) => {
             const tenant = tenantList.find((t) => t.id === env.tenant_id);
-            return tenant
-              ? [apiClient.listAPIKeys(tenant.id, env.id).then((r) => r.data?.total ?? 0)]
-              : [];
+            return tenant ? [apiClient.listAPIKeys(tenant.id, env.id).then((r) => r.data?.total ?? 0)] : [];
           })
         );
         if (!mounted) return;
 
-        startTransition(() => {
-          setStats({
-            tenants: tenantsRes.data?.total ?? 0,
-            environments: envCount,
-            apiKeys: keyCounts.reduce((sum, n) => sum + n, 0),
-            transactions: txRes.data?.total ?? 0,
-          });
+        setStats({
+          tenants: tenantsRes.data?.total ?? 0,
+          environments: envs.length,
+          apiKeys: keyCounts.reduce((s, n) => s + n, 0),
+          transactions: txRes.data?.total ?? 0,
         });
+        setRecent((txRes.data?.data ?? []) as RecentTx[]);
       } catch (error) {
-        console.error('Failed to fetch stats:', error);
+        console.error('Failed to fetch dashboard data:', error);
       } finally {
         if (mounted) setLoading(false);
       }
     };
-
-    fetchStats();
+    fetchAll();
     return () => { mounted = false; };
   }, []);
 
-  const statCards = [
-    {
-      title: 'Total Tenants',
-      value: stats.tenants,
-      icon: Users,
-      color: 'text-blue-600',
-      bgColor: 'bg-blue-50',
-    },
-    {
-      title: 'Environments',
-      value: stats.environments,
-      icon: Server,
-      color: 'text-green-600',
-      bgColor: 'bg-green-50',
-    },
-    {
-      title: 'API Keys',
-      value: stats.apiKeys,
-      icon: Key,
-      color: 'text-purple-600',
-      bgColor: 'bg-purple-50',
-    },
-    {
-      title: 'Transactions',
-      value: stats.transactions,
-      icon: Activity,
-      color: 'text-orange-600',
-      bgColor: 'bg-orange-50',
-    },
-  ];
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
-        <p className="mt-2 text-gray-600">
-          Overview of your ESSP platform
-        </p>
+      <PageHeader
+        title="Dashboard"
+        description="Overview of tenants, environments and recent activity."
+        actions={
+          <Link href="/dashboard/transactions" className={cn(buttonVariants({ size: 'sm' }), 'gap-1.5')}>
+            View transactions <ArrowRight className="size-4" />
+          </Link>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Total tenants" value={stats.tenants} icon={Users} loading={loading} hint="all time" />
+        <StatCard label="Environments" value={stats.environments} icon={Server} loading={loading} hint="across tenants" />
+        <StatCard label="API keys" value={stats.apiKeys} icon={Key} loading={loading} hint="active + revoked" />
+        <StatCard label="Transactions" value={stats.transactions} icon={Activity} loading={loading} hint="all time" />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {statCards.map((stat) => (
-          <Card key={stat.title}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-gray-600">
-                {stat.title}
-              </CardTitle>
-              <div className={`p-2 rounded-lg ${stat.bgColor}`}>
-                <stat.icon className={`w-4 h-4 ${stat.color}`} />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stat.value}</div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick Actions</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <a
-              href="/dashboard/tenants"
-              className="p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              <h3 className="font-semibold text-gray-900">Manage Tenants</h3>
-              <p className="mt-1 text-sm text-gray-600">
-                Create and manage tenant accounts
-              </p>
-            </a>
-            <a
-              href="/dashboard/api-keys"
-              className="p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              <h3 className="font-semibold text-gray-900">API Keys</h3>
-              <p className="mt-1 text-sm text-gray-600">
-                Generate and manage API keys
-              </p>
-            </a>
-            <a
-              href="/dashboard/transactions"
-              className="p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              <h3 className="font-semibold text-gray-900">View Transactions</h3>
-              <p className="mt-1 text-sm text-gray-600">
-                Monitor platform transactions
-              </p>
-            </a>
+      <DataTableCard
+        title="Recent transactions"
+        description="The latest transactions processed by the platform."
+        toolbar={
+          <Link href="/dashboard/transactions" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'gap-1.5')}>
+            View all <ArrowRight className="size-3.5" />
+          </Link>
+        }
+      >
+        {loading ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
+            ))}
           </div>
-        </CardContent>
-      </Card>
+        ) : recent.length === 0 ? (
+          <EmptyState icon={Receipt} title="No transactions yet" description="Transactions will appear here once processed." />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Reference</TableHead>
+                <TableHead>Tenant</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="pr-4 text-right">Amount</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {recent.map((tx) => (
+                <TableRow key={tx.id}>
+                  <TableCell className="pl-4 font-mono text-xs">{tx.transaction_ref}</TableCell>
+                  <TableCell>{tx.tenant_name || '—'}</TableCell>
+                  <TableCell><StatusBadge status={tx.status} /></TableCell>
+                  <TableCell className="pr-4 text-right tabular">
+                    {new Intl.NumberFormat('en-US', { style: 'currency', currency: tx.currency || 'USD' }).format(tx.amount_minor / 100)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </DataTableCard>
     </div>
   );
 }

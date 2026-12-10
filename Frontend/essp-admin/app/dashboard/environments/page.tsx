@@ -3,15 +3,17 @@
 import { useEffect, useState, useTransition } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Server } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { PageHeader } from '@/components/page-header';
+import { DataTableCard } from '@/components/data-table-card';
+import { StatusBadge } from '@/components/status-badge';
+import { EmptyState } from '@/components/empty-state';
 
 interface Tenant {
   id: string;
@@ -150,28 +152,19 @@ export default function EnvironmentsPage() {
     }
   };
 
-  if (isPending && environments.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Environments</h1>
-          <p className="mt-2 text-gray-600">Manage environments for your tenants</p>
-        </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={() => { setEditingEnv(null); setFormData({ name: '', slug: '', execution_mode: 'simulation', status: 'active' }); }}>
-              <Plus className="w-4 h-4 mr-2" />
-              New Environment
-            </Button>
-          </DialogTrigger>
+      <PageHeader
+        title="Environments"
+        description="Manage environments for your tenants."
+        actions={
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button onClick={() => { setEditingEnv(null); setFormData({ name: '', slug: '', execution_mode: 'simulation', status: 'active' }); }}>
+                <Plus className="w-4 h-4" />
+                New Environment
+              </Button>
+            </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{editingEnv ? 'Edit Environment' : 'Create Environment'}</DialogTitle>
@@ -242,17 +235,21 @@ export default function EnvironmentsPage() {
               </div>
             </form>
           </DialogContent>
-        </Dialog>
-      </div>
+          </Dialog>
+        }
+      />
 
-      {/* Tenant Selector */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="space-y-2">
-            <Label>Select Tenant</Label>
+      <DataTableCard
+        title="Environments"
+        description="Environments for the selected tenant."
+        toolbar={
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">Tenant</span>
             <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
-              <SelectTrigger>
-                <SelectValue />
+              <SelectTrigger className="w-52">
+                <SelectValue>
+                  {(value: string) => tenants.find((t) => t.id === value)?.name ?? 'Select tenant'}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {tenants.map((tenant) => (
@@ -263,62 +260,58 @@ export default function EnvironmentsPage() {
               </SelectContent>
             </Select>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Environments Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Environments</CardTitle>
-        </CardHeader>
-        <CardContent>
+        }
+      >
+        {isPending && environments.length === 0 ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
+            ))}
+          </div>
+        ) : environments.length === 0 ? (
+          <EmptyState icon={Server} title="No environments found" description="Create an environment for the selected tenant." />
+        ) : (
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Name</TableHead>
                 <TableHead>Slug</TableHead>
                 <TableHead>Execution Mode</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="pr-4 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {environments.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center text-gray-500">
-                    No environments found
+              {environments.map((env) => (
+                <TableRow key={env.id}>
+                  <TableCell className="pl-4 font-medium capitalize">{env.name}</TableCell>
+                  <TableCell className="text-muted-foreground">{env.slug}</TableCell>
+                  <TableCell>
+                    <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs capitalize text-muted-foreground">
+                      {env.execution_mode.replace(/_/g, ' ')}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={env.status} />
+                  </TableCell>
+                  <TableCell className="tabular text-muted-foreground">{new Date(env.created_at).toLocaleDateString()}</TableCell>
+                  <TableCell className="pr-4 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(env)} aria-label="Edit environment">
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(env.id)} aria-label="Delete environment">
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
-              ) : (
-                environments.map((env) => (
-                  <TableRow key={env.id}>
-                    <TableCell className="font-medium">{env.name}</TableCell>
-                    <TableCell>{env.slug}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{env.execution_mode}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={env.status === 'active' ? 'default' : 'secondary'}>
-                        {env.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{new Date(env.created_at).toLocaleDateString()}</TableCell>
-                    <TableCell className="text-right space-x-2">
-                      <Button variant="ghost" size="icon" onClick={() => handleEdit(env)}>
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete(env.id)}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        )}
+      </DataTableCard>
     </div>
   );
 }

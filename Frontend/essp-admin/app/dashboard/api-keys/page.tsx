@@ -3,15 +3,17 @@
 import { useEffect, useState, useTransition } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Trash2, Copy, Eye, EyeOff } from 'lucide-react';
+import { Plus, Trash2, Copy, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { PageHeader } from '@/components/page-header';
+import { DataTableCard } from '@/components/data-table-card';
+import { StatusBadge } from '@/components/status-badge';
+import { EmptyState } from '@/components/empty-state';
 
 interface Tenant {
   id: string;
@@ -187,28 +189,19 @@ export default function APIKeysPage() {
     navigator.clipboard.writeText(text);
   };
 
-  if (isPending && apiKeys.length === 0 && tenants.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">API Keys</h1>
-          <p className="mt-2 text-gray-600">Manage API keys for your tenants</p>
-        </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={() => setNewKey(null)}>
-              <Plus className="w-4 h-4 mr-2" />
-              New API Key
-            </Button>
-          </DialogTrigger>
+      <PageHeader
+        title="API Keys"
+        description="Manage API keys for your tenants."
+        actions={
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button onClick={() => setNewKey(null)}>
+                <Plus className="w-4 h-4" />
+                New API Key
+              </Button>
+            </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Create API Key</DialogTitle>
@@ -296,106 +289,101 @@ export default function APIKeysPage() {
               </form>
             )}
           </DialogContent>
-        </Dialog>
-      </div>
+          </Dialog>
+        }
+      />
 
-      {/* Filters */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Tenant</Label>
-              <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {tenants.map((tenant) => (
-                    <SelectItem key={tenant.id} value={tenant.id}>
-                      {tenant.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Environment</Label>
-              <Select value={selectedEnv} onValueChange={(value) => setSelectedEnv(value || '')}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {environments.map((env) => (
-                    <SelectItem key={env.id} value={env.id}>
-                      {env.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+      <DataTableCard
+        title="API Keys"
+        description="Keys scoped to the selected tenant and environment."
+        toolbar={
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
+              <SelectTrigger className="w-48">
+                <SelectValue>
+                  {(value: string) => tenants.find((t) => t.id === value)?.name ?? 'Select tenant'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {tenants.map((tenant) => (
+                  <SelectItem key={tenant.id} value={tenant.id}>
+                    {tenant.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={selectedEnv} onValueChange={(value) => setSelectedEnv(value || '')}>
+              <SelectTrigger className="w-48">
+                <SelectValue>
+                  {(value: string) => environments.find((e) => e.id === value)?.name ?? 'Select environment'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {environments.map((env) => (
+                  <SelectItem key={env.id} value={env.id}>
+                    {env.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* API Keys Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>API Keys</CardTitle>
-        </CardHeader>
-        <CardContent>
+        }
+      >
+        {isPending && apiKeys.length === 0 ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
+            ))}
+          </div>
+        ) : apiKeys.length === 0 ? (
+          <EmptyState icon={KeyRound} title="No API keys found" description="Create a key so this environment can authenticate." />
+        ) : (
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Name</TableHead>
                 <TableHead>Prefix</TableHead>
                 <TableHead>Scopes</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Last Used</TableHead>
                 <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="pr-4 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {apiKeys.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-center text-gray-500">
-                    No API keys found
+              {apiKeys.map((key) => (
+                <TableRow key={key.id}>
+                  <TableCell className="pl-4 font-medium">{key.name}</TableCell>
+                  <TableCell>
+                    <code className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                      {key.key_prefix}
+                    </code>
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{(key.scopes ?? []).join(', ') || '—'}</TableCell>
+                  <TableCell>
+                    <StatusBadge status={key.status} />
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {key.last_used_at ? new Date(key.last_used_at).toLocaleDateString() : 'Never'}
+                  </TableCell>
+                  <TableCell className="tabular text-sm text-muted-foreground">{new Date(key.created_at).toLocaleDateString()}</TableCell>
+                  <TableCell className="pr-4 text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => handleRevoke(key.id)}
+                      disabled={key.status === 'revoked'}
+                      aria-label="Revoke key"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </Button>
                   </TableCell>
                 </TableRow>
-              ) : (
-                apiKeys.map((key) => (
-                  <TableRow key={key.id}>
-                    <TableCell className="font-medium">{key.name}</TableCell>
-                    <TableCell>
-                      <code className="text-sm bg-gray-100 px-2 py-1 rounded">{key.key_prefix}</code>
-                    </TableCell>
-                    <TableCell className="text-sm">{(key.scopes ?? []).join(', ')}</TableCell>
-                    <TableCell>
-                      <Badge variant={key.status === 'active' ? 'default' : 'secondary'}>
-                        {key.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {key.last_used_at ? new Date(key.last_used_at).toLocaleDateString() : 'Never'}
-                    </TableCell>
-                    <TableCell className="text-sm">{new Date(key.created_at).toLocaleDateString()}</TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleRevoke(key.id)}
-                        disabled={key.status === 'revoked'}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        )}
+      </DataTableCard>
     </div>
   );
 }

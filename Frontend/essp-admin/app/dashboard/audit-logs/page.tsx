@@ -2,12 +2,15 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { apiClient } from '@/lib/api-client';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { ScrollText } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { DataTableCard } from '@/components/data-table-card';
+import { EmptyState } from '@/components/empty-state';
 
 interface AuditLog {
   id: string;
@@ -73,37 +76,28 @@ export default function AuditLogsPage() {
     return variants[action] || 'secondary';
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900">Audit Logs</h1>
-        <p className="mt-2 text-gray-600">View all administrative actions and system events</p>
-      </div>
+      <PageHeader title="Audit Logs" description="View all administrative actions and system events" />
 
-      {/* Filters */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="grid grid-cols-3 gap-4">
+      <DataTableCard
+        title={`Activity Log (${filteredLogs.length})`}
+        toolbar={
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
             <div className="space-y-2">
-              <Label>Search</Label>
+              <Label htmlFor="audit-search">Search</Label>
               <Input
+                id="audit-search"
                 placeholder="Username, resource ID, IP..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full sm:w-52"
               />
             </div>
             <div className="space-y-2">
-              <Label>Action</Label>
+              <Label htmlFor="audit-action">Action</Label>
               <Select value={filterAction} onValueChange={(value) => setFilterAction(value || '')}>
-                <SelectTrigger>
+                <SelectTrigger id="audit-action" className="w-full sm:w-40">
                   <SelectValue placeholder="All actions" />
                 </SelectTrigger>
                 <SelectContent>
@@ -117,9 +111,9 @@ export default function AuditLogsPage() {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Resource Type</Label>
+              <Label htmlFor="audit-resource">Resource Type</Label>
               <Select value={filterResource} onValueChange={(value) => setFilterResource(value || '')}>
-                <SelectTrigger>
+                <SelectTrigger id="audit-resource" className="w-full sm:w-40">
                   <SelectValue placeholder="All resources" />
                 </SelectTrigger>
                 <SelectContent>
@@ -133,57 +127,55 @@ export default function AuditLogsPage() {
               </Select>
             </div>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Audit Logs Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Activity Log ({filteredLogs.length})</CardTitle>
-        </CardHeader>
-        <CardContent>
+        }
+      >
+        {loading ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
+            ))}
+          </div>
+        ) : filteredLogs.length === 0 ? (
+          <EmptyState
+            icon={ScrollText}
+            title="No audit logs found"
+            description="Actions and system events will appear here."
+          />
+        ) : (
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Timestamp</TableHead>
-                <TableHead>Admin</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Timestamp</TableHead>
+                <TableHead>Actor</TableHead>
                 <TableHead>Action</TableHead>
                 <TableHead>Resource</TableHead>
                 <TableHead>Resource ID</TableHead>
-                <TableHead>IP Address</TableHead>
+                <TableHead className="pr-4">IP Address</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredLogs.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center text-gray-500">
-                    No audit logs found
+              {filteredLogs.map((log) => (
+                <TableRow key={log.id}>
+                  <TableCell className="tabular pl-4 text-sm text-muted-foreground">
+                    {new Date(log.created_at).toLocaleString()}
                   </TableCell>
+                  <TableCell className="font-medium">{log.actor_type}</TableCell>
+                  <TableCell>
+                    <Badge variant={getActionBadge(log.action)}>
+                      {log.action}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="font-mono text-sm">{log.resource_type}</TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {log.resource_id ? `${log.resource_id.slice(0, 8)}…` : '—'}
+                  </TableCell>
+                  <TableCell className="pr-4 text-sm text-muted-foreground">{log.ip_address || '—'}</TableCell>
                 </TableRow>
-              ) : (
-                filteredLogs.map((log) => (
-                  <TableRow key={log.id}>
-                    <TableCell className="text-sm">
-                      {new Date(log.created_at).toLocaleString()}
-                    </TableCell>
-                    <TableCell className="font-medium">{log.actor_type}</TableCell>
-                    <TableCell>
-                      <Badge variant={getActionBadge(log.action)}>
-                        {log.action}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-mono text-sm">{log.resource_type}</TableCell>
-                    <TableCell className="font-mono text-xs text-gray-600">
-                      {log.resource_id ? `${log.resource_id.slice(0, 8)}…` : '—'}
-                    </TableCell>
-                    <TableCell className="text-sm">{log.ip_address || '—'}</TableCell>
-                  </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        )}
+      </DataTableCard>
     </div>
   );
 }

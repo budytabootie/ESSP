@@ -3,15 +3,17 @@
 import { useEffect, useState, useTransition } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Webhook } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { PageHeader } from '@/components/page-header';
+import { DataTableCard } from '@/components/data-table-card';
+import { StatusBadge } from '@/components/status-badge';
+import { EmptyState } from '@/components/empty-state';
 
 interface Tenant {
   id: string;
@@ -214,198 +216,187 @@ export default function WebhooksPage() {
     'shipping.delivered',
   ];
 
-  if (isPending && webhooks.length === 0 && tenants.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Webhooks</h1>
-          <p className="mt-2 text-gray-600">Configure webhook endpoints for event notifications</p>
-        </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={() => { setEditingWebhook(null); setFormData({ name: '', url: '', events: ['payment.authorized', 'payment.captured'], status: 'active' }); }}>
-              <Plus className="w-4 h-4 mr-2" />
-              New Webhook
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-xl">
-            <DialogHeader>
-              <DialogTitle>{editingWebhook ? 'Edit Webhook' : 'Create Webhook'}</DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {error && (
-                <Alert variant="destructive">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="name">Name</Label>
-                <Input
-                  id="name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Order events"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="url">Endpoint URL</Label>
-                <Input
-                  id="url"
-                  type="url"
-                  value={formData.url}
-                  onChange={(e) => setFormData({ ...formData, url: e.target.value })}
-                  placeholder="https://example.com/webhooks"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Events to Subscribe</Label>
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {availableEvents.map((event) => (
-                    <div key={event} className="flex items-center space-x-2">
-                      <input
-                        type="checkbox"
-                        id={`event-${event}`}
-                        checked={formData.events.includes(event)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setFormData({ ...formData, events: [...formData.events, event] });
-                          } else {
-                            setFormData({ ...formData, events: formData.events.filter(ev => ev !== event) });
-                          }
-                        }}
-                        className="rounded"
-                      />
-                      <label htmlFor={`event-${event}`} className="text-sm font-mono cursor-pointer">{event}</label>
-                    </div>
-                  ))}
+      <PageHeader
+        title="Webhooks"
+        description="Configure webhook endpoints for event notifications."
+        actions={
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button onClick={() => { setEditingWebhook(null); setFormData({ name: '', url: '', events: ['payment.authorized', 'payment.captured'], status: 'active' }); }}>
+                <Plus className="w-4 h-4" />
+                New Webhook
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-xl">
+              <DialogHeader>
+                <DialogTitle>{editingWebhook ? 'Edit Webhook' : 'Create Webhook'}</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="name">Name</Label>
+                  <Input
+                    id="name"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    placeholder="Order events"
+                    required
+                  />
                 </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="status">Status</Label>
-                <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value || '' })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="disabled">Disabled</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex justify-end space-x-2">
-                <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit">
-                  {editingWebhook ? 'Update' : 'Create'}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
+                <div className="space-y-2">
+                  <Label htmlFor="url">Endpoint URL</Label>
+                  <Input
+                    id="url"
+                    type="url"
+                    value={formData.url}
+                    onChange={(e) => setFormData({ ...formData, url: e.target.value })}
+                    placeholder="https://example.com/webhooks"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Events to Subscribe</Label>
+                  <div className="space-y-2 max-h-48 overflow-y-auto">
+                    {availableEvents.map((event) => (
+                      <div key={event} className="flex items-center space-x-2">
+                        <input
+                          type="checkbox"
+                          id={`event-${event}`}
+                          checked={formData.events.includes(event)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setFormData({ ...formData, events: [...formData.events, event] });
+                            } else {
+                              setFormData({ ...formData, events: formData.events.filter(ev => ev !== event) });
+                            }
+                          }}
+                          className="rounded"
+                        />
+                        <label htmlFor={`event-${event}`} className="text-sm font-mono cursor-pointer">{event}</label>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="status">Status</Label>
+                  <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value || '' })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="disabled">Disabled</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex justify-end space-x-2">
+                  <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit">
+                    {editingWebhook ? 'Update' : 'Create'}
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        }
+      />
 
-      {/* Filters */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Tenant</Label>
-              <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {tenants.map((tenant) => (
-                    <SelectItem key={tenant.id} value={tenant.id}>
-                      {tenant.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Environment</Label>
-              <Select value={selectedEnv} onValueChange={(value) => setSelectedEnv(value || '')}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {environments.map((env) => (
-                    <SelectItem key={env.id} value={env.id}>
-                      {env.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+      <DataTableCard
+        title="Webhook Endpoints"
+        description="Endpoints scoped to the selected tenant and environment."
+        toolbar={
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
+              <SelectTrigger className="w-48" aria-label="Tenant">
+                <SelectValue>
+                  {(value: string) => tenants.find((t) => t.id === value)?.name ?? 'Select tenant'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {tenants.map((tenant) => (
+                  <SelectItem key={tenant.id} value={tenant.id}>
+                    {tenant.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={selectedEnv} onValueChange={(value) => setSelectedEnv(value || '')}>
+              <SelectTrigger className="w-48" aria-label="Environment">
+                <SelectValue>
+                  {(value: string) => environments.find((e) => e.id === value)?.name ?? 'Select environment'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {environments.map((env) => (
+                  <SelectItem key={env.id} value={env.id}>
+                    {env.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Webhooks Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Webhook Endpoints</CardTitle>
-        </CardHeader>
-        <CardContent>
+        }
+      >
+        {isPending && webhooks.length === 0 ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
+            ))}
+          </div>
+        ) : webhooks.length === 0 ? (
+          <EmptyState
+            icon={Webhook}
+            title="No webhooks configured"
+            description="Add an endpoint so this environment receives event notifications."
+          />
+        ) : (
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Name</TableHead>
                 <TableHead>URL</TableHead>
                 <TableHead>Events</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="pr-4 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {webhooks.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center text-gray-500">
-                    No webhooks configured
+              {webhooks.map((webhook) => (
+                <TableRow key={webhook.id}>
+                  <TableCell className="pl-4 font-medium">{webhook.name}</TableCell>
+                  <TableCell className="max-w-xs truncate font-mono text-sm text-muted-foreground">
+                    {webhook.url}
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {webhook.events ? webhook.events.split(',').length : 0} events
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={webhook.status} />
+                  </TableCell>
+                  <TableCell className="pr-4 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(webhook)} aria-label="Edit webhook">
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(webhook.id)} aria-label="Delete webhook">
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
-              ) : (
-                webhooks.map((webhook) => (
-                  <TableRow key={webhook.id}>
-                    <TableCell className="font-medium">{webhook.name}</TableCell>
-                    <TableCell className="font-mono text-sm max-w-xs truncate">
-                      {webhook.url}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {webhook.events ? webhook.events.split(',').length : 0} events
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={webhook.status === 'active' ? 'default' : 'secondary'}>
-                        {webhook.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right space-x-2">
-                      <Button variant="ghost" size="icon" onClick={() => handleEdit(webhook)}>
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete(webhook.id)}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        )}
+      </DataTableCard>
     </div>
   );
 }

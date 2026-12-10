@@ -3,14 +3,16 @@
 import { useEffect, useState, useTransition } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, SlidersHorizontal } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { PageHeader } from '@/components/page-header';
+import { DataTableCard } from '@/components/data-table-card';
+import { StatusBadge } from '@/components/status-badge';
+import { EmptyState } from '@/components/empty-state';
 
 interface Tenant {
   id: string;
@@ -220,28 +222,19 @@ export default function ProviderConfigsPage() {
     }
   };
 
-  if (isPending && configs.length === 0 && tenants.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Provider Configurations</h1>
-          <p className="mt-2 text-gray-600">Manage provider configurations per environment</p>
-        </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={() => { setEditingConfig(null); setFormData({ module_id: '', provider_id: '', configuration: '{}', status: 'active' }); }}>
-              <Plus className="w-4 h-4 mr-2" />
-              New Config
-            </Button>
-          </DialogTrigger>
+      <PageHeader
+        title="Provider Configurations"
+        description="Manage provider configurations per environment."
+        actions={
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button onClick={() => { setEditingConfig(null); setFormData({ module_id: '', provider_id: '', configuration: '{}', status: 'active' }); }}>
+                <Plus className="w-4 h-4" />
+                New Config
+              </Button>
+            </DialogTrigger>
           <DialogContent className="max-w-2xl">
             <DialogHeader>
               <DialogTitle>{editingConfig ? 'Edit Config' : 'Create Config'}</DialogTitle>
@@ -300,96 +293,92 @@ export default function ProviderConfigsPage() {
               </div>
             </form>
           </DialogContent>
-        </Dialog>
-      </div>
+          </Dialog>
+        }
+      />
 
-      {/* Filters */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Tenant</Label>
-              <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {tenants.map((tenant) => (
-                    <SelectItem key={tenant.id} value={tenant.id}>
-                      {tenant.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Environment</Label>
-              <Select value={selectedEnv} onValueChange={(value) => setSelectedEnv(value || '')}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {environments.map((env) => (
-                    <SelectItem key={env.id} value={env.id}>
-                      {env.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+      <DataTableCard
+        title="Provider Configurations"
+        description="Configurations for the selected tenant and environment."
+        toolbar={
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Select value={selectedTenant} onValueChange={(value) => setSelectedTenant(value || '')}>
+              <SelectTrigger className="w-48">
+                <SelectValue>
+                  {(value: string) => tenants.find((t) => t.id === value)?.name ?? 'Select tenant'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {tenants.map((tenant) => (
+                  <SelectItem key={tenant.id} value={tenant.id}>
+                    {tenant.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={selectedEnv} onValueChange={(value) => setSelectedEnv(value || '')}>
+              <SelectTrigger className="w-48">
+                <SelectValue>
+                  {(value: string) => environments.find((e) => e.id === value)?.name ?? 'Select environment'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {environments.map((env) => (
+                  <SelectItem key={env.id} value={env.id}>
+                    {env.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Configs Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Provider Configurations</CardTitle>
-        </CardHeader>
-        <CardContent>
+        }
+      >
+        {isPending && configs.length === 0 ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
+            ))}
+          </div>
+        ) : configs.length === 0 ? (
+          <EmptyState icon={SlidersHorizontal} title="No configurations found" description="Add a provider configuration for this environment." />
+        ) : (
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Provider</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Provider</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="pr-4 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {configs.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center text-gray-500">
-                    No configurations found
+              {configs.map((config) => (
+                <TableRow key={config.id}>
+                  <TableCell className="pl-4">
+                    <code className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                      {config.provider_code || config.provider_id}
+                    </code>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={config.status} />
+                  </TableCell>
+                  <TableCell className="tabular text-muted-foreground">{new Date(config.created_at).toLocaleDateString()}</TableCell>
+                  <TableCell className="pr-4 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(config)} aria-label="Edit config">
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(config.id)} aria-label="Delete config">
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
-              ) : (
-                configs.map((config) => (
-                  <TableRow key={config.id}>
-                    <TableCell>
-                      <Badge variant="outline">{config.provider_code || config.provider_id}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={config.status === 'active' ? 'default' : 'secondary'}>
-                        {config.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{new Date(config.created_at).toLocaleDateString()}</TableCell>
-                    <TableCell className="text-right space-x-2">
-                      <Button variant="ghost" size="icon" onClick={() => handleEdit(config)}>
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete(config.id)}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        )}
+      </DataTableCard>
     </div>
   );
 }

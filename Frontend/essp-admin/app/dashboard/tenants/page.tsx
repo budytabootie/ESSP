@@ -3,18 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Users } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Pagination } from '@/components/pagination';
 import { usePagination } from '@/lib/use-pagination';
 import { SearchBar } from '@/components/search-bar';
+import { PageHeader } from '@/components/page-header';
+import { DataTableCard } from '@/components/data-table-card';
+import { StatusBadge } from '@/components/status-badge';
+import { EmptyState } from '@/components/empty-state';
 import toast from 'react-hot-toast';
 
 interface Tenant {
@@ -112,28 +114,19 @@ export default function TenantsPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Tenants</h1>
-          <p className="mt-2 text-gray-600">Manage tenant accounts</p>
-        </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={() => { setEditingTenant(null); setFormData({ name: '', slug: '', status: 'active' }); }}>
-              <Plus className="w-4 h-4 mr-2" />
-              New Tenant
-            </Button>
-          </DialogTrigger>
+      <PageHeader
+        title="Tenants"
+        description="Manage tenant accounts."
+        actions={
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button onClick={() => { setEditingTenant(null); setFormData({ name: '', slug: '', status: 'active' }); }}>
+                <Plus className="w-4 h-4" />
+                New Tenant
+              </Button>
+            </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{editingTenant ? 'Edit Tenant' : 'Create Tenant'}</DialogTitle>
@@ -185,67 +178,68 @@ export default function TenantsPage() {
               </div>
             </form>
           </DialogContent>
-        </Dialog>
-      </div>
+          </Dialog>
+        }
+      />
 
-      {/* Search Bar */}
-      <Card>
-        <CardContent className="pt-6">
-          <SearchBar
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder="Search by name or slug..."
+      <DataTableCard
+        title="All tenants"
+        description={`${total} tenant${total === 1 ? '' : 's'} total`}
+        toolbar={<SearchBar value={searchQuery} onChange={setSearchQuery} placeholder="Search by name or slug…" />}
+        footer={
+          total > 0 ? (
+            <Pagination page={page} limit={limit} total={total} onPageChange={goToPage} onLimitChange={setLimit} />
+          ) : undefined
+        }
+      >
+        {loading ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
+            ))}
+          </div>
+        ) : filteredTenants.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title={searchQuery ? 'No tenants match your search' : 'No tenants yet'}
+            description={searchQuery ? 'Try a different name or slug.' : 'Create your first tenant to get started.'}
           />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>All Tenants</CardTitle>
-        </CardHeader>
-        <CardContent>
+        ) : (
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Name</TableHead>
                 <TableHead>Slug</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="pr-4 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredTenants.map((tenant) => (
                 <TableRow key={tenant.id}>
-                  <TableCell className="font-medium">{tenant.name}</TableCell>
-                  <TableCell>{tenant.slug}</TableCell>
+                  <TableCell className="pl-4 font-medium">{tenant.name}</TableCell>
+                  <TableCell className="text-muted-foreground">{tenant.slug}</TableCell>
                   <TableCell>
-                    <Badge variant={tenant.status === 'active' ? 'default' : 'secondary'}>
-                      {tenant.status}
-                    </Badge>
+                    <StatusBadge status={tenant.status} />
                   </TableCell>
-                  <TableCell>{new Date(tenant.created_at).toLocaleDateString()}</TableCell>
-                  <TableCell className="text-right space-x-2">
-                    <Button variant="ghost" size="icon" onClick={() => handleEdit(tenant)} aria-label="Edit tenant">
-                      <Pencil className="w-4 h-4" aria-hidden="true" />
-                    </Button>
-                    <Button variant="ghost" size="icon" onClick={() => handleDelete(tenant.id)} aria-label="Delete tenant">
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </Button>
+                  <TableCell className="tabular text-muted-foreground">{new Date(tenant.created_at).toLocaleDateString()}</TableCell>
+                  <TableCell className="pr-4 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(tenant)} aria-label="Edit tenant">
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(tenant.id)} aria-label="Delete tenant">
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          <Pagination
-            page={page}
-            limit={limit}
-            total={total}
-            onPageChange={goToPage}
-            onLimitChange={setLimit}
-          />
-        </CardContent>
-      </Card>
+        )}
+      </DataTableCard>
     </div>
   );
 }
