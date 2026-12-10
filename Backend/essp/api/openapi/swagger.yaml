@@ -1,0 +1,2258 @@
+basePath: /v1
+definitions:
+  compliance.CreateNotificationRequest:
+    properties:
+      message:
+        type: string
+      order_id:
+        type: string
+      products:
+        description: affected product IDs
+        items:
+          type: string
+        type: array
+      recipients:
+        description: email addresses
+        items:
+          type: string
+        type: array
+      severity:
+        description: critical, high, medium, low
+        type: string
+      subject:
+        type: string
+      type:
+        description: alert, recall, warning
+        type: string
+      validation_id:
+        type: string
+    type: object
+  compliance.FoodProduct:
+    properties:
+      allergens:
+        items:
+          type: string
+        type: array
+      category:
+        description: dairy, meat, seafood, produce, etc
+        type: string
+      certifications:
+        description: halal, organic, etc
+        items:
+          type: string
+        type: array
+      ingredients:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+      origin:
+        type: string
+      product_id:
+        type: string
+    type: object
+  compliance.GetNotificationResponse:
+    properties:
+      created_at:
+        type: string
+      message:
+        type: string
+      notification_id:
+        type: string
+      order_id:
+        type: string
+      recipients:
+        items:
+          $ref: '#/definitions/compliance.RecipientStatus'
+        type: array
+      sent_at:
+        type: string
+      severity:
+        type: string
+      status:
+        type: string
+      subject:
+        type: string
+      type:
+        type: string
+    type: object
+  compliance.Issue:
+    properties:
+      code:
+        type: string
+      description:
+        type: string
+      regulation:
+        type: string
+      severity:
+        description: critical, warning, info
+        type: string
+    type: object
+  compliance.NotificationResponse:
+    properties:
+      created_at:
+        type: string
+      notification_id:
+        type: string
+      order_id:
+        type: string
+      sent_to:
+        description: number of recipients
+        type: integer
+      severity:
+        type: string
+      status:
+        description: sent, pending, failed
+        type: string
+      type:
+        type: string
+    type: object
+  compliance.ProductValidation:
+    properties:
+      issues:
+        items:
+          $ref: '#/definitions/compliance.Issue'
+        type: array
+      product_id:
+        type: string
+      product_name:
+        type: string
+      required_documents:
+        items:
+          type: string
+        type: array
+      restrictions:
+        items:
+          type: string
+        type: array
+      status:
+        description: approved, rejected, requires_docs
+        type: string
+    type: object
+  compliance.RecipientStatus:
+    properties:
+      delivered_at:
+        type: string
+      email:
+        type: string
+      opened_at:
+        type: string
+      status:
+        description: delivered, bounced, opened
+        type: string
+    type: object
+  compliance.ValidationRequest:
+    properties:
+      destination:
+        description: country code
+        type: string
+      order_id:
+        type: string
+      origin:
+        description: country code
+        type: string
+      products:
+        items:
+          $ref: '#/definitions/compliance.FoodProduct'
+        type: array
+    type: object
+  compliance.ValidationResponse:
+    properties:
+      order_id:
+        type: string
+      overall_risk:
+        description: low, medium, high
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/compliance.ProductValidation'
+        type: array
+      status:
+        description: approved, rejected, pending
+        type: string
+      validated_at:
+        type: string
+      validation_id:
+        type: string
+    type: object
+  currency.ConvertRequest:
+    properties:
+      amount:
+        minimum: 1
+        type: integer
+      from_currency:
+        type: string
+      order_id:
+        type: string
+      rate:
+        description: 'Optional: custom rate, otherwise use simulated rate'
+        type: number
+      to_currency:
+        type: string
+    required:
+    - amount
+    - from_currency
+    - to_currency
+    type: object
+  currency.ConvertResponse:
+    properties:
+      conversion_id:
+        type: string
+      converted_amount:
+        type: integer
+      converted_at:
+        type: string
+      fee:
+        type: integer
+      from_currency:
+        type: string
+      original_amount:
+        type: integer
+      rate:
+        type: number
+      to_currency:
+        type: string
+      total:
+        description: converted_amount + fee
+        type: integer
+    type: object
+  currency.RateRequest:
+    properties:
+      date:
+        description: YYYY-MM-DD, optional for historical rates
+        type: string
+      from_currency:
+        type: string
+      to_currency:
+        type: string
+    required:
+    - from_currency
+    - to_currency
+    type: object
+  currency.RateResponse:
+    properties:
+      as_of:
+        description: YYYY-MM-DD
+        type: string
+      from_currency:
+        type: string
+      rate:
+        type: number
+      source:
+        description: '"simulated", "fixed", "external"'
+        type: string
+      to_currency:
+        type: string
+    type: object
+  currency.SimulateRequest:
+    properties:
+      duration_seconds:
+        description: How long to keep this rate
+        type: integer
+      from_currency:
+        type: string
+      rate:
+        type: number
+      to_currency:
+        type: string
+    required:
+    - from_currency
+    - rate
+    - to_currency
+    type: object
+  currency.SimulateResponse:
+    properties:
+      expires_at:
+        type: string
+      from_currency:
+        type: string
+      rate:
+        type: number
+      simulation_id:
+        type: string
+      to_currency:
+        type: string
+    type: object
+  customs.AssessmentRequest:
+    properties:
+      destination:
+        description: country code
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/customs.CustomsItem'
+        type: array
+      order_id:
+        type: string
+      origin:
+        description: country code
+        type: string
+      shipping_cost:
+        type: integer
+    type: object
+  customs.AssessmentResponse:
+    properties:
+      assessment_id:
+        type: string
+      breakdown:
+        items:
+          $ref: '#/definitions/customs.FeeBreakdown'
+        type: array
+      calculated_at:
+        type: string
+      currency:
+        type: string
+      duty_amount:
+        type: integer
+      estimated_clearance:
+        description: e.g. "2-5 business days"
+        type: string
+      order_id:
+        type: string
+      required_documents:
+        items:
+          type: string
+        type: array
+      restrictions:
+        items:
+          type: string
+        type: array
+      tax_amount:
+        type: integer
+      total_fees:
+        type: integer
+    type: object
+  customs.CreateDeclarationRequest:
+    properties:
+      assessment_id:
+        type: string
+      consignee:
+        $ref: '#/definitions/customs.Party'
+      currency:
+        type: string
+      destination:
+        type: string
+      inco_terms:
+        description: e.g. DDP, DDU
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/customs.CustomsItem'
+        type: array
+      order_id:
+        type: string
+      origin:
+        type: string
+      shipper:
+        $ref: '#/definitions/customs.Party'
+      total_value:
+        type: integer
+    type: object
+  customs.CustomsItem:
+    properties:
+      description:
+        type: string
+      hs_code:
+        type: string
+      origin:
+        description: country code
+        type: string
+      quantity:
+        type: integer
+      unit_value:
+        type: integer
+      weight:
+        description: in kg
+        type: number
+    type: object
+  customs.DeclarationResponse:
+    properties:
+      cleared_at:
+        type: string
+      created_at:
+        type: string
+      declaration_id:
+        type: string
+      declaration_number:
+        type: string
+      document_url:
+        type: string
+      order_id:
+        type: string
+      status:
+        description: draft, submitted, cleared, held
+        type: string
+      submitted_at:
+        type: string
+    type: object
+  customs.FeeBreakdown:
+    properties:
+      amount:
+        type: integer
+      description:
+        type: string
+      rate:
+        type: string
+      type:
+        description: duty, tax, handling, etc
+        type: string
+    type: object
+  customs.GetDeclarationResponse:
+    properties:
+      created_at:
+        type: string
+      currency:
+        type: string
+      declaration_id:
+        type: string
+      declaration_number:
+        type: string
+      destination:
+        type: string
+      document_url:
+        type: string
+      duty_paid:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/customs.CustomsItem'
+        type: array
+      order_id:
+        type: string
+      origin:
+        type: string
+      status:
+        type: string
+      status_history:
+        items:
+          $ref: '#/definitions/customs.StatusUpdate'
+        type: array
+      total_value:
+        type: integer
+      updated_at:
+        type: string
+    type: object
+  customs.Party:
+    properties:
+      address:
+        type: string
+      city:
+        type: string
+      country:
+        type: string
+      name:
+        type: string
+      phone:
+        type: string
+      tax_id:
+        type: string
+    type: object
+  customs.StatusUpdate:
+    properties:
+      description:
+        type: string
+      status:
+        type: string
+      timestamp:
+        type: string
+      updated_by:
+        type: string
+    type: object
+  identity.GetResponse:
+    properties:
+      checks:
+        items:
+          $ref: '#/definitions/identity.VerificationCheck'
+        type: array
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      error:
+        type: string
+      identity_type:
+        type: string
+      provider_ref:
+        type: string
+      score:
+        type: number
+      status:
+        description: pending, approved, rejected, manual_review
+        type: string
+      subject:
+        $ref: '#/definitions/identity.IdentitySubject'
+      updated_at:
+        type: string
+      verification_id:
+        type: string
+    type: object
+  identity.IdentityBiometric:
+    properties:
+      data:
+        description: base64 encoded biometric template
+        type: string
+      quality:
+        description: 0-100 quality score
+        type: integer
+      type:
+        description: face, fingerprint, voice
+        enum:
+        - face
+        - fingerprint
+        - voice
+        type: string
+    required:
+    - data
+    - type
+    type: object
+  identity.IdentityDocument:
+    properties:
+      back_image:
+        description: base64 or URL
+        type: string
+      country:
+        type: string
+      expiry_date:
+        description: YYYY-MM-DD
+        type: string
+      front_image:
+        description: base64 or URL
+        type: string
+      number:
+        type: string
+      selfie:
+        description: base64 or URL for face match
+        type: string
+      type:
+        description: passport, id_card, driving_license, business_registration
+        type: string
+    required:
+    - country
+    - number
+    - type
+    type: object
+  identity.IdentitySubject:
+    properties:
+      business_name:
+        type: string
+      business_number:
+        type: string
+      date_of_birth:
+        description: YYYY-MM-DD
+        type: string
+      document_number:
+        type: string
+      email:
+        type: string
+      first_name:
+        type: string
+      last_name:
+        type: string
+      nationality:
+        type: string
+      phone:
+        type: string
+      type:
+        description: individual, business
+        enum:
+        - individual
+        - business
+        type: string
+    required:
+    - type
+    type: object
+  identity.ListResponse:
+    properties:
+      limit:
+        type: integer
+      offset:
+        type: integer
+      total:
+        type: integer
+      verifications:
+        items:
+          $ref: '#/definitions/identity.GetResponse'
+        type: array
+    type: object
+  identity.VerificationCheck:
+    properties:
+      details:
+        type: string
+      score:
+        type: number
+      status:
+        description: passed, failed, skipped
+        type: string
+      type:
+        description: document, biometric, database, watchlist
+        type: string
+    type: object
+  identity.VerifyRequest:
+    properties:
+      biometrics:
+        items:
+          $ref: '#/definitions/identity.IdentityBiometric'
+        type: array
+      documents:
+        items:
+          $ref: '#/definitions/identity.IdentityDocument'
+        type: array
+      identity_type:
+        description: kyc, document, biometric
+        enum:
+        - kyc
+        - document
+        - biometric
+        type: string
+      metadata:
+        additionalProperties: true
+        type: object
+      subject:
+        $ref: '#/definitions/identity.IdentitySubject'
+    required:
+    - identity_type
+    - subject
+    type: object
+  identity.VerifyResponse:
+    properties:
+      checks:
+        items:
+          $ref: '#/definitions/identity.VerificationCheck'
+        type: array
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      error:
+        type: string
+      identity_type:
+        type: string
+      provider_ref:
+        type: string
+      score:
+        description: 0.0-1.0 confidence score
+        type: number
+      status:
+        description: pending, approved, rejected, manual_review
+        type: string
+      subject:
+        $ref: '#/definitions/identity.IdentitySubject'
+      verification_id:
+        type: string
+    type: object
+  notification.GetResponse:
+    properties:
+      body:
+        type: string
+      channel:
+        type: string
+      created_at:
+        type: string
+      delivered_at:
+        type: string
+      error:
+        type: string
+      failed_at:
+        type: string
+      metadata:
+        additionalProperties: true
+        type: object
+      notification_id:
+        type: string
+      provider_ref:
+        type: string
+      provider_status:
+        type: string
+      recipient:
+        type: string
+      sent_at:
+        type: string
+      status:
+        description: queued, sent, delivered, failed, bounced
+        type: string
+      subject:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  notification.ListResponse:
+    properties:
+      limit:
+        type: integer
+      notifications:
+        items:
+          $ref: '#/definitions/notification.GetResponse'
+        type: array
+      offset:
+        type: integer
+      total:
+        type: integer
+    type: object
+  notification.SendRequest:
+    properties:
+      body:
+        type: string
+      channel:
+        description: email, sms, push, webhook
+        enum:
+        - email
+        - sms
+        - push
+        - webhook
+        type: string
+      metadata:
+        additionalProperties: true
+        type: object
+      priority:
+        description: low, normal, high
+        type: string
+      recipient:
+        type: string
+      subject:
+        type: string
+      template_data:
+        additionalProperties: true
+        type: object
+      template_id:
+        type: string
+    required:
+    - body
+    - channel
+    - recipient
+    type: object
+  notification.SendResponse:
+    properties:
+      channel:
+        type: string
+      created_at:
+        type: string
+      error:
+        type: string
+      notification_id:
+        type: string
+      provider_ref:
+        type: string
+      recipient:
+        type: string
+      sent_at:
+        type: string
+      status:
+        description: queued, sent, failed
+        type: string
+    type: object
+  notification.TemplateRequest:
+    properties:
+      body:
+        type: string
+      channel:
+        enum:
+        - email
+        - sms
+        - push
+        - webhook
+        type: string
+      metadata:
+        additionalProperties: true
+        type: object
+      name:
+        type: string
+      subject:
+        type: string
+      template_id:
+        type: string
+      variables:
+        items:
+          type: string
+        type: array
+    required:
+    - body
+    - channel
+    - name
+    - template_id
+    type: object
+  notification.TemplateResponse:
+    properties:
+      body:
+        type: string
+      channel:
+        type: string
+      created_at:
+        type: string
+      metadata:
+        additionalProperties: true
+        type: object
+      name:
+        type: string
+      subject:
+        type: string
+      template_id:
+        type: string
+      updated_at:
+        type: string
+      variables:
+        items:
+          type: string
+        type: array
+    type: object
+  payment.CaptureRequest:
+    properties:
+      amount:
+        description: partial capture
+        type: integer
+    type: object
+  payment.CreateTransactionRequest:
+    properties:
+      amount:
+        type: integer
+      currency:
+        type: string
+      description:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      payment_details:
+        additionalProperties:
+          type: string
+        type: object
+      payment_method:
+        $ref: '#/definitions/payment.PaymentMethodType'
+      reference_id:
+        type: string
+      return_url:
+        type: string
+    type: object
+  payment.PaymentMethodType:
+    enum:
+    - credit_card
+    - debit_card
+    - bank_transfer
+    - wallet
+    type: string
+    x-enum-varnames:
+    - PaymentMethodCreditCard
+    - PaymentMethodDebitCard
+    - PaymentMethodBankTransfer
+    - PaymentMethodWallet
+  payment.RefundRequest:
+    properties:
+      amount:
+        description: partial refund
+        type: integer
+      reason:
+        type: string
+    type: object
+  payment.TransactionResponse:
+    properties:
+      amount:
+        type: integer
+      authorization_reference:
+        type: string
+      captured_amount:
+        type: integer
+      created_at:
+        type: string
+      currency:
+        type: string
+      environment:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      payment_method:
+        $ref: '#/definitions/payment.PaymentMethodType'
+      reference_id:
+        type: string
+      refunded_amount:
+        type: integer
+      status:
+        $ref: '#/definitions/payment.TransactionStatus'
+      transaction_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  payment.TransactionStatus:
+    enum:
+    - created
+    - authorized
+    - captured
+    - voided
+    - refunded
+    - failed
+    - pending
+    type: string
+    x-enum-varnames:
+    - StatusCreated
+    - StatusAuthorized
+    - StatusCaptured
+    - StatusVoided
+    - StatusRefunded
+    - StatusFailed
+    - StatusPending
+  shipping.Address:
+    properties:
+      city:
+        type: string
+      country:
+        type: string
+      name:
+        type: string
+      phone:
+        type: string
+      postal_code:
+        type: string
+      state:
+        type: string
+      street:
+        type: string
+    type: object
+  shipping.CreateShipmentRequest:
+    properties:
+      destination:
+        $ref: '#/definitions/shipping.Address'
+      insurance:
+        type: boolean
+      order_id:
+        type: string
+      origin:
+        $ref: '#/definitions/shipping.Address'
+      packages:
+        items:
+          $ref: '#/definitions/shipping.Package'
+        type: array
+      quote_id:
+        type: string
+      service_code:
+        type: string
+    type: object
+  shipping.GetShipmentResponse:
+    properties:
+      carrier:
+        type: string
+      created_at:
+        type: string
+      destination:
+        $ref: '#/definitions/shipping.Address'
+      estimated_delivery:
+        type: string
+      order_id:
+        type: string
+      origin:
+        $ref: '#/definitions/shipping.Address'
+      shipment_id:
+        type: string
+      status:
+        type: string
+      tracking_events:
+        items:
+          $ref: '#/definitions/shipping.TrackingEvent'
+        type: array
+      tracking_number:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  shipping.Package:
+    properties:
+      description:
+        type: string
+      height:
+        type: number
+      length:
+        description: in cm
+        type: number
+      value:
+        type: integer
+      weight:
+        description: in kg
+        type: number
+      width:
+        type: number
+    type: object
+  shipping.QuoteRequest:
+    properties:
+      destination:
+        $ref: '#/definitions/shipping.Address'
+      order_id:
+        type: string
+      origin:
+        $ref: '#/definitions/shipping.Address'
+      packages:
+        items:
+          $ref: '#/definitions/shipping.Package'
+        type: array
+      service_type:
+        description: standard, express, overnight
+        type: string
+    type: object
+  shipping.QuoteResponse:
+    properties:
+      calculated_at:
+        type: string
+      currency:
+        type: string
+      expires_at:
+        type: string
+      order_id:
+        type: string
+      quote_id:
+        type: string
+      rates:
+        items:
+          $ref: '#/definitions/shipping.ShippingRate'
+        type: array
+    type: object
+  shipping.ShipmentResponse:
+    properties:
+      carrier:
+        type: string
+      cost:
+        type: integer
+      created_at:
+        type: string
+      currency:
+        type: string
+      estimated_delivery:
+        type: string
+      label_url:
+        type: string
+      order_id:
+        type: string
+      service_code:
+        type: string
+      shipment_id:
+        type: string
+      status:
+        type: string
+      tracking_number:
+        type: string
+    type: object
+  shipping.ShippingRate:
+    properties:
+      carrier:
+        type: string
+      cost:
+        type: integer
+      currency:
+        type: string
+      delivery_days:
+        type: integer
+      service_code:
+        type: string
+      service_name:
+        type: string
+    type: object
+  shipping.TrackingEvent:
+    properties:
+      description:
+        type: string
+      location:
+        type: string
+      status:
+        type: string
+      timestamp:
+        type: string
+    type: object
+  tax.Address:
+    properties:
+      city:
+        type: string
+      country:
+        type: string
+      postal_code:
+        type: string
+      state:
+        type: string
+    type: object
+  tax.CalculateRequest:
+    properties:
+      currency:
+        type: string
+      destination:
+        $ref: '#/definitions/tax.Address'
+      items:
+        items:
+          $ref: '#/definitions/tax.TaxItem'
+        type: array
+      order_id:
+        type: string
+      origin:
+        $ref: '#/definitions/tax.Address'
+      shipping_fee:
+        type: integer
+    type: object
+  tax.CalculateResponse:
+    properties:
+      breakdown:
+        items:
+          $ref: '#/definitions/tax.TaxBreakdown'
+        type: array
+      calculated_at:
+        type: string
+      calculation_id:
+        type: string
+      currency:
+        type: string
+      order_id:
+        type: string
+      subtotal:
+        type: integer
+      tax_amount:
+        type: integer
+      total:
+        type: integer
+    type: object
+  tax.TaxBreakdown:
+    properties:
+      amount:
+        type: integer
+      description:
+        type: string
+      rate:
+        type: string
+      type:
+        description: VAT, GST, Sales Tax, etc
+        type: string
+    type: object
+  tax.TaxItem:
+    properties:
+      category:
+        type: string
+      hs_code:
+        type: string
+      name:
+        type: string
+      product_id:
+        type: string
+      quantity:
+        type: integer
+      unit_price:
+        type: integer
+    type: object
+host: localhost:8080
+info:
+  contact:
+    email: support@essp.example.com
+    name: ESSP Team
+    url: https://essp.example.com
+  description: External Service Simulation Platform API
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  termsOfService: http://swagger.io/terms/
+  title: ESSP API
+  version: "1.0"
+paths:
+  /compliance/notifications:
+    post:
+      consumes:
+      - application/json
+      description: Create a new compliance notification
+      parameters:
+      - description: Compliance notification request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/compliance.CreateNotificationRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/compliance.NotificationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create compliance notification
+      tags:
+      - Compliance
+  /compliance/notifications/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve a compliance notification by ID
+      parameters:
+      - description: Notification ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/compliance.GetNotificationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get compliance notification
+      tags:
+      - Compliance
+  /compliance/validations:
+    post:
+      consumes:
+      - application/json
+      description: Validate food products for import compliance
+      parameters:
+      - description: Compliance validation request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/compliance.ValidationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/compliance.ValidationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Validate food compliance
+      tags:
+      - Compliance
+  /currency/convert:
+    post:
+      consumes:
+      - application/json
+      description: Convert an amount from one currency to another
+      parameters:
+      - description: Currency conversion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/currency.ConvertRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/currency.ConvertResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Convert currency
+      tags:
+      - Currency
+  /currency/rate:
+    post:
+      consumes:
+      - application/json
+      description: Get the current exchange rate between two currencies
+      parameters:
+      - description: Exchange rate request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/currency.RateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/currency.RateResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get exchange rate
+      tags:
+      - Currency
+  /currency/simulate:
+    post:
+      consumes:
+      - application/json
+      description: Set a simulated exchange rate for testing
+      parameters:
+      - description: Exchange rate simulation request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/currency.SimulateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/currency.SimulateResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Simulate exchange rate
+      tags:
+      - Currency
+  /customs/assessments:
+    post:
+      consumes:
+      - application/json
+      description: Calculate customs duties and taxes for an order
+      parameters:
+      - description: Customs assessment request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/customs.AssessmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/customs.AssessmentResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Assess customs duties and taxes
+      tags:
+      - Customs
+  /customs/declarations:
+    post:
+      consumes:
+      - application/json
+      description: Create a new customs declaration
+      parameters:
+      - description: Customs declaration request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/customs.CreateDeclarationRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/customs.DeclarationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create customs declaration
+      tags:
+      - Customs
+  /customs/declarations/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve a customs declaration by ID
+      parameters:
+      - description: Declaration ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/customs.GetDeclarationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get customs declaration
+      tags:
+      - Customs
+  /identity/verify:
+    get:
+      consumes:
+      - application/json
+      description: List identity verifications with filters and pagination
+      parameters:
+      - description: Filter by identity type
+        in: query
+        name: identity_type
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      - description: Filter by subject type
+        in: query
+        name: subject_type
+        type: string
+      - description: Filter by email
+        in: query
+        name: email
+        type: string
+      - default: 20
+        description: Page size
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Page offset
+        in: query
+        name: offset
+        type: integer
+      - description: Start date (RFC3339)
+        in: query
+        name: start_date
+        type: string
+      - description: End date (RFC3339)
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/identity.ListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List verifications
+      tags:
+      - Identity
+    post:
+      consumes:
+      - application/json
+      description: Perform identity verification (KYC, document, biometric)
+      parameters:
+      - description: Verification details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/identity.VerifyRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/identity.VerifyResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Verify identity
+      tags:
+      - Identity
+  /identity/verify/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve identity verification status by ID
+      parameters:
+      - description: Verification ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/identity.GetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get verification status
+      tags:
+      - Identity
+  /notifications:
+    get:
+      consumes:
+      - application/json
+      description: List notifications with optional filters
+      parameters:
+      - description: Filter by channel
+        in: query
+        name: channel
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      - description: Filter by recipient
+        in: query
+        name: recipient
+        type: string
+      - description: Limit results
+        in: query
+        name: limit
+        type: integer
+      - description: Offset for pagination
+        in: query
+        name: offset
+        type: integer
+      - description: Start date (RFC3339)
+        in: query
+        name: start_date
+        type: string
+      - description: End date (RFC3339)
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notification.ListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List notifications
+      tags:
+      - Notification
+    post:
+      consumes:
+      - application/json
+      description: Send a notification via email, SMS, push, or webhook
+      parameters:
+      - description: Notification send request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/notification.SendRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notification.SendResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Send notification
+      tags:
+      - Notification
+  /notifications/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Get the status of a notification
+      parameters:
+      - description: Notification ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notification.GetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get notification status
+      tags:
+      - Notification
+  /notifications/templates:
+    post:
+      consumes:
+      - application/json
+      description: Create a new notification template
+      parameters:
+      - description: Template creation request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/notification.TemplateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/notification.TemplateResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create notification template
+      tags:
+      - Notification
+  /notifications/templates/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Get a notification template by ID
+      parameters:
+      - description: Template ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notification.TemplateResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get notification template
+      tags:
+      - Notification
+  /payment/transactions:
+    get:
+      consumes:
+      - application/json
+      description: List payment transactions with pagination
+      parameters:
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Page size
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List payment transactions
+      tags:
+      - Payment
+    post:
+      consumes:
+      - application/json
+      description: Create a new payment transaction with authorization
+      parameters:
+      - description: Transaction details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/payment.CreateTransactionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/payment.TransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create payment transaction
+      tags:
+      - Payment
+  /payment/transactions/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve a payment transaction by ID
+      parameters:
+      - description: Transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/payment.TransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get payment transaction
+      tags:
+      - Payment
+  /payment/transactions/{id}/capture:
+    post:
+      consumes:
+      - application/json
+      description: Capture an authorized payment transaction
+      parameters:
+      - description: Transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Capture amount
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/payment.CaptureRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/payment.TransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Capture payment transaction
+      tags:
+      - Payment
+  /payment/transactions/{id}/refund:
+    post:
+      consumes:
+      - application/json
+      description: Refund a captured payment transaction
+      parameters:
+      - description: Transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Refund details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/payment.RefundRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/payment.TransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Refund payment transaction
+      tags:
+      - Payment
+  /payment/transactions/{id}/void:
+    post:
+      consumes:
+      - application/json
+      description: Void an authorized payment transaction
+      parameters:
+      - description: Transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/payment.TransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Void payment transaction
+      tags:
+      - Payment
+  /shipping/quotes:
+    post:
+      consumes:
+      - application/json
+      description: Get shipping rate quotes for an order
+      parameters:
+      - description: Shipping quote request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/shipping.QuoteRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/shipping.QuoteResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get shipping quotes
+      tags:
+      - Shipping
+  /shipping/shipments:
+    post:
+      consumes:
+      - application/json
+      description: Create a new shipping shipment
+      parameters:
+      - description: Shipment creation request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/shipping.CreateShipmentRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/shipping.ShipmentResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create shipment
+      tags:
+      - Shipping
+  /shipping/shipments/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieve a shipping shipment by ID
+      parameters:
+      - description: Shipment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/shipping.GetShipmentResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get shipment
+      tags:
+      - Shipping
+  /tax/calculate:
+    post:
+      consumes:
+      - application/json
+      description: Calculate tax for an order
+      parameters:
+      - description: Tax calculation request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tax.CalculateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tax.CalculateResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Calculate tax
+      tags:
+      - Tax
+securityDefinitions:
+  ApiKeyAuth:
+    description: Type "Bearer" followed by a space and API key.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

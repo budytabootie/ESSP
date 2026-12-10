@@ -1,0 +1,53 @@
+# Binaries
+*.exe
+*.dll
+*.so
+*.dylib
+essp-api
+essp-worker
+
+# Test binary
+*.test
+
+# Output
+*.out
+*.log
+
+# Dependency directories
+vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Config overrides
+configs/*.local.yaml
+
+# Build
+dist/
+build/
+
+# Coverage
+coverage.out
+coverage.html
+
+# Database
+*.db
+*.sqlite
+
+# Migration lock
+migrations/*.lock
+
+# Goose
+goose.dbversion

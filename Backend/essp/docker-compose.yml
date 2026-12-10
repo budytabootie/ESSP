@@ -1,0 +1,106 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: essp-postgres
+    environment:
+      POSTGRES_USER: essp
+      POSTGRES_PASSWORD: essp_strong_pass
+      POSTGRES_DB: essp
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U essp -d essp"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - essp-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: essp-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - essp-network
+
+  essp-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: essp-api
+    environment:
+      ESSP_ENV: development
+      ESSP_DB_HOST: postgres
+      ESSP_DB_PORT: 5432
+      ESSP_DB_USER: essp
+      ESSP_DB_PASSWORD: essp_strong_pass
+      ESSP_DB_NAME: essp
+      ESSP_REDIS_HOST: redis
+      ESSP_REDIS_PORT: 6379
+      ESSP_LOG_LEVEL: debug
+      ESSP_ADMIN_TOKEN: admin_dev_token_12345
+      ESSP_PORT: 8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - essp-network
+    volumes:
+      - ./configs:/app/configs:ro
+
+  essp-migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.migrate
+    container_name: essp-migrate
+    environment:
+      ESSP_DB_HOST: postgres
+      ESSP_DB_PORT: 5432
+      ESSP_DB_USER: essp
+      ESSP_DB_PASSWORD: essp_strong_pass
+      ESSP_DB_NAME: essp
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - essp-network
+    # Run migrations on startup
+    command: ["goose", "-dir", "/app/migrations", "postgres", "postgres://essp:essp_strong_pass@postgres:5432/essp?sslmode=disable", "up"]
+
+  essp-dashboard:
+    build:
+      context: ../Frontend/essp-admin
+      dockerfile: Dockerfile
+    container_name: essp-dashboard
+    environment:
+      NEXT_PUBLIC_API_URL: http://essp-api:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      - essp-api
+    networks:
+      - essp-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  essp-network:
+    driver: bridge

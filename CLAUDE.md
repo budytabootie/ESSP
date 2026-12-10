@@ -1,0 +1,6 @@
+- Read Next.js docs from node_modules before writing frontend code.
+- Use Tailwind CSS v4 syntax with `@import` and `@theme` inline.
+- Run database migrations with goose using the postgres driver.
+- Set app.current_tenant_id session variable for RLS policies to work.
+- Configure API base URL via NEXT_PUBLIC_API_URL environment variable.
+- ESLint ignores .next, out, build directories and next-env.d.ts.

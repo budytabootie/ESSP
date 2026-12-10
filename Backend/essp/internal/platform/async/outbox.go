@@ -1,0 +1,215 @@
+package async
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/essp/essp/internal/core/webhook"
+	"github.com/essp/essp/internal/infrastructure/database"
+	"github.com/essp/essp/internal/infrastructure/logger"
+	"github.com/google/uuid"
+)
+
+// outboxEvent represents an event from the outbox table
+type outboxEvent struct {
+	ID        string
+	TenantID  string
+	EventType string
+	Payload   []byte
+	CreatedAt time.Time
+}
+
+// DatabaseOutboxProcessor processes outbox events for reliable delivery
+type DatabaseOutboxProcessor struct {
+	db     *database.Pool
+	log    *logger.Logger
+	config ProcessorConfig
+	engine *webhook.Engine
+}
+
+// NewDatabaseOutboxProcessor creates a new database-backed outbox processor
+func NewDatabaseOutboxProcessor(db *database.Pool, log *logger.Logger, config ProcessorConfig) *DatabaseOutboxProcessor {
+	return &DatabaseOutboxProcessor{db: db, log: log, config: config}
+}
+
+// SetWebhookEngine sets the webhook engine for event dispatch
+func (p *DatabaseOutboxProcessor) SetWebhookEngine(engine *webhook.Engine) {
+	p.engine = engine
+}
+
+// ProcessOutboxEvents processes pending outbox events
+func (p *DatabaseOutboxProcessor) ProcessOutboxEvents(ctx context.Context) error {
+	// Claim a batch of unprocessed events
+	rows, err := p.db.Query(ctx, `
+		SELECT id, tenant_id, event_type, payload, created_at
+		FROM outbox_events
+		WHERE processed_at IS NULL
+		ORDER BY created_at ASC
+		LIMIT 100
+		FOR UPDATE SKIP LOCKED
+	`)
+	if err != nil {
+		return fmt.Errorf("query outbox events: %w", err)
+	}
+	defer rows.Close()
+
+	var events []outboxEvent
+	for rows.Next() {
+		var e outboxEvent
+		var tenantID uuid.UUID
+		if err := rows.Scan(&e.ID, &tenantID, &e.EventType, &e.Payload, &e.CreatedAt); err != nil {
+			p.log.Error("failed to scan outbox event", "error", err.Error())
+			continue
+		}
+		e.TenantID = tenantID.String()
+		events = append(events, e)
+	}
+
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate outbox events: %w", err)
+	}
+
+	if len(events) == 0 {
+		return nil // No events to process
+	}
+
+	p.log.Info("processing outbox events", "count", len(events))
+
+	for _, e := range events {
+		if err := p.processEvent(ctx, e); err != nil {
+			p.log.Error("failed to process outbox event", "event_id", e.ID, "error", err.Error())
+			// Continue processing other events
+			continue
+		}
+
+		// Mark as processed
+		now := time.Now()
+		_, err := p.db.Exec(ctx, `
+			UPDATE outbox_events
+			SET processed_at = $1
+			WHERE id = $2
+		`, now, e.ID)
+		if err != nil {
+			p.log.Error("failed to mark outbox event as processed", "event_id", e.ID, "error", err.Error())
+		}
+	}
+
+	return nil
+}
+
+// processEvent processes a single outbox event
+func (p *DatabaseOutboxProcessor) processEvent(ctx context.Context, e outboxEvent) error {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(e.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal payload: %w", err)
+	}
+
+	// Dispatch to webhook engine if available
+	if p.engine != nil {
+		event := &webhook.Event{
+			ID:            uuid.MustParse(e.ID),
+			TenantID:      uuid.MustParse(e.TenantID),
+			EnvironmentID: uuid.Nil, // Would need to be stored in payload or looked up
+			EventType:     e.EventType,
+			ResourceType:  getString(payload, "resource_type"),
+			ResourceID:    uuid.MustParse(getString(payload, "resource_id")),
+			Payload:       payload,
+			OccurredAt:    e.CreatedAt,
+		}
+
+		if err := p.engine.Dispatch(ctx, event); err != nil {
+			p.log.Error("webhook dispatch failed", "event_id", e.ID, "error", err.Error())
+			// Don't return error - we still mark event as processed to avoid infinite retry
+			// In production, might want a dead letter queue
+		}
+	}
+
+	// In a full implementation, this could also:
+	// - Publish to message brokers (Kafka, RabbitMQ, NATS)
+	// - Trigger workflow engines
+	// - Update search indexes
+	// - Send to analytics pipelines
+
+	return nil
+}
+
+// getString safely extracts a string from a map
+func getString(m map[string]interface{}, key string) string {
+	if v, ok := m[key]; ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+// EventPublisher interface implementation for Processor
+// (already defined in processor.go, this is the implementation)
+
+// WebhookEventPublisher publishes webhook events to the outbox
+type WebhookEventPublisher struct {
+	processor *Processor
+}
+
+// NewWebhookEventPublisher creates a new webhook event publisher
+func NewWebhookEventPublisher(processor *Processor) *WebhookEventPublisher {
+	return &WebhookEventPublisher{processor: processor}
+}
+
+// PublishWebhookEvent publishes a webhook event to the outbox
+func (p *WebhookEventPublisher) PublishWebhookEvent(ctx context.Context, tenantID, eventType string, payload map[string]interface{}) error {
+	// Add webhook-specific metadata
+	payload["_webhook"] = true
+	payload["_event_type"] = eventType
+
+	return p.processor.PublishEvent(ctx, tenantID, eventType, payload)
+}
+
+// TransactionalOutboxHelper helps with transactional outbox pattern
+type TransactionalOutboxHelper struct {
+	db  *database.Pool
+	log *logger.Logger
+}
+
+// NewTransactionalOutboxHelper creates a new helper
+func NewTransactionalOutboxHelper(db *database.Pool, log *logger.Logger) *TransactionalOutboxHelper {
+	return &TransactionalOutboxHelper{db: db, log: log}
+}
+
+// WithOutboxEvent executes a function within a transaction and adds an outbox event
+func (h *TransactionalOutboxHelper) WithOutboxEvent(ctx context.Context, tenantID, eventType string, payload map[string]interface{}, fn func(context.Context) error) error {
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	// Execute the business logic
+	if err := fn(ctx); err != nil {
+		return err
+	}
+
+	// Add outbox event in the same transaction
+	eventID := uuid.New().String()
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal payload: %w", err)
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO outbox_events (id, tenant_id, event_type, payload, created_at)
+		VALUES ($1, $2, $3, $4, $5)
+	`, eventID, tenantID, eventType, payloadBytes, time.Now())
+	if err != nil {
+		return fmt.Errorf("insert outbox event: %w", err)
+	}
+
+	// Commit transaction (both business logic and outbox event)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+
+	return nil
+}

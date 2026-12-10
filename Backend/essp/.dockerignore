@@ -1,0 +1,45 @@
+# Binaries
+essp-api
+*.exe
+
+# Test files
+*_test.go
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Build artifacts
+/tmp/
+*.out
+
+# Go
+go.sum
+go.mod
+
+# Git
+.git/
+.gitignore
+
+# Docs
+*.md
+docs/
+
+# Config (use env-specific configs)
+configs/*.local.yaml
+configs/*.production.yaml
+
+# Migration
+migrations/
+
+# Node modules (if any)
+node_modules/

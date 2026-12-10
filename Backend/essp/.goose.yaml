@@ -1,0 +1,8 @@
+# Goose Migration Configuration
+version: 1
+migrations:
+  dir: migrations
+  table: goose_db_version
+  allow_missing: false
+  no_color: false
+  verbose: true

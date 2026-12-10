@@ -1,0 +1,91 @@
+# ESSP Configuration
+# Environment-specific overrides can be placed in configs/{environment}.yaml
+
+app:
+  name: "essp"
+  environment: "development"  # development, testing, demo, sandbox, production
+  host: "0.0.0.0"
+  port: 8080
+  read_timeout: "10s"
+  write_timeout: "10s"
+  idle_timeout: "60s"
+
+database:
+  host: "localhost"
+  port: 5432
+  user: "essp"
+  password: "essp_strong_pass"
+  name: "essp"
+  ssl_mode: "disable"
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime: "5m"
+  conn_max_idle_time: "1m"
+
+redis:
+  host: "localhost"
+  port: 6379
+  password: ""
+  db: 0
+  pool_size: 10
+  min_idle_conns: 2
+  dial_timeout: "5s"
+  read_timeout: "3s"
+  write_timeout: "3s"
+
+auth:
+  api_key_hash_cost: 12  # bcrypt cost
+  api_key_prefix_length: 9
+  default_scopes:
+    - "payment:read"
+    - "payment:write"
+    - "shipping:read"
+    - "shipping:write"
+    - "tax:read"
+    - "customs:read"
+    - "compliance:read"
+
+admin:
+  token: "admin_dev_token_12345"  # ponytail: plaintext token for dev. Use proper auth in production.
+
+rate_limit:
+  enabled: false
+  requests_per_minute: 1000
+  burst: 50
+
+logging:
+  level: "debug"  # debug, info, warn, error
+  format: "json"  # json, text
+  add_source: true
+
+scenario:
+  default_module_scenarios:
+    payment: "payment.success"
+    shipping: "shipping.delivered"
+    tax: "tax.standard"
+    customs: "customs.standard"
+    compliance: "compliance.standard"
+
+webhook:
+  max_retries: 5
+  base_backoff: "10s"
+  max_backoff: "1h"
+  timeout: "10s"
+  signature_header: "X-ESSP-Signature"
+  timestamp_header: "X-ESSP-Timestamp"
+  tolerance: "300s"
+
+idempotency:
+  ttl: "24h"
+  cleanup_interval: "1h"
+
+async:
+  poll_interval: "5s"
+  batch_size: 100
+  max_retries: 5
+  retry_backoff_base: "1s"
+  retry_backoff_max: "5m"
+  lock_ttl: "30s"
+  enable_outbox: true
+  enable_webhooks: true
+  enable_scheduled: true

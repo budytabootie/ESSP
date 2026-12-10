@@ -1,0 +1,55 @@
+# --- Root-level artifacts ---
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Local Claude settings (project CLAUDE.md stays tracked)
+.claude/settings.local.json
+
+# Backup / editor temp files
+*~
+
+# --- Go backend (Backend/essp) ---
+# Binaries and build output
+Backend/essp/*.exe
+Backend/essp/essp
+Backend/essp/essp-api
+Backend/essp/essp-api~
+Backend/essp/essp-worker
+Backend/essp/bin/
+Backend/essp/dist/
+Backend/essp/build/
+*.test
+*.out
+*.log
+coverage.out
+coverage.html
+
+# Environment (keep .env.example)
+Backend/essp/.env
+Backend/essp/.env.local
+Backend/essp/.env.*.local
+Backend/essp/configs/*.local.yaml
+
+# Go modules cache
+Backend/essp/vendor/
+
+# Database / migration lock
+*.db
+*.sqlite
+Backend/essp/migrations/*.lock
+Backend/essp/goose.dbversion
+
+# --- Frontend (Frontend/essp-admin) ---
+Frontend/essp-admin/node_modules/
+Frontend/essp-admin/.next/
+Frontend/essp-admin/out/
+Frontend/essp-admin/build/
+Frontend/essp-admin/.vercel/
+Frontend/essp-admin/.env*
+Frontend/essp-admin/*.tsbuildinfo
+Frontend/essp-admin/coverage/
