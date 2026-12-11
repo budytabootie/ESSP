@@ -14,7 +14,8 @@ database:
   host: "localhost"
   port: 5432
   user: "essp"
-  password: "essp_strong_pass"
+  # Set ESSP_DB_PASSWORD in the environment; never commit credentials here.
+  password: ""
   name: "essp"
   ssl_mode: "disable"
   max_open_conns: 25
@@ -46,7 +47,9 @@ auth:
     - "compliance:read"
 
 admin:
-  token: "admin_dev_token_12345"  # ponytail: plaintext token for dev. Use proper auth in production.
+  # Set ESSP_ADMIN_TOKEN in the environment for local dev; leave empty to
+  # disable the static token and rely on database-backed admin sessions only.
+  token: ""
 
 rate_limit:
   enabled: false

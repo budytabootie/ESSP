@@ -157,11 +157,16 @@ func loadYAML(path string, cfg *Config) error {
 }
 
 func applyEnvOverrides(cfg *Config) {
+	if v := os.Getenv("ESSP_ENV"); v != "" {
+		cfg.App.Environment = v
+	}
 	if v := os.Getenv("ESSP_DB_HOST"); v != "" {
 		cfg.Database.Host = v
 	}
 	if v := os.Getenv("ESSP_DB_PORT"); v != "" {
-		// parse port
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.Database.Port = n
+		}
 	}
 	if v := os.Getenv("ESSP_DB_USER"); v != "" {
 		cfg.Database.User = v
@@ -172,17 +177,27 @@ func applyEnvOverrides(cfg *Config) {
 	if v := os.Getenv("ESSP_DB_NAME"); v != "" {
 		cfg.Database.Name = v
 	}
+	if v := os.Getenv("ESSP_DB_SSL_MODE"); v != "" {
+		cfg.Database.SSLMode = v
+	}
 	if v := os.Getenv("ESSP_REDIS_HOST"); v != "" {
 		cfg.Redis.Host = v
 	}
 	if v := os.Getenv("ESSP_REDIS_PORT"); v != "" {
-		// parse port
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.Redis.Port = n
+		}
+	}
+	if v := os.Getenv("ESSP_REDIS_PASSWORD"); v != "" {
+		cfg.Redis.Password = v
 	}
 	if v := os.Getenv("ESSP_LOG_LEVEL"); v != "" {
 		cfg.Logging.Level = v
 	}
 	if v := os.Getenv("ESSP_PORT"); v != "" {
-		// parse port
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.App.Port = n
+		}
 	}
 	if v := os.Getenv("ESSP_ADMIN_TOKEN"); v != "" {
 		cfg.Admin.Token = v

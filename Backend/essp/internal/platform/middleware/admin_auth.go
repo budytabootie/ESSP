@@ -54,8 +54,9 @@ func AdminAuth(log *logger.Logger, adminToken string, adminSvc AdminTokenValidat
 
 			token := parts[1]
 
-			// First check static token (backwards compatibility)
-			if token == adminToken {
+			// First check static token (backwards compatibility). Skip when no
+			// static token is configured, otherwise an empty token would match.
+			if adminToken != "" && token == adminToken {
 				ctx := context.WithValue(r.Context(), adminAuthKey, &AdminAuthContext{
 					AdminID:  "static",
 					Username: "admin",
