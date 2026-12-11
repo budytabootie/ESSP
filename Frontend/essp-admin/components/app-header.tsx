@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { ThemeToggle } from '@/components/theme-toggle';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,31 +51,34 @@ export function AppHeader() {
         ))}
       </nav>
 
-      <DropdownMenu>
-        <DropdownMenuTrigger className="flex items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-          <span className="flex size-8 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background">
-            {initials}
-          </span>
-          <span className="hidden text-left leading-tight sm:block">
-            <span className="block text-sm font-medium text-foreground">{admin?.username}</span>
-            <span className="block text-xs capitalize text-muted-foreground">
-              {admin?.role?.replace('_', ' ')}
+      <div className="flex items-center gap-1">
+        <ThemeToggle />
+        <DropdownMenu>
+          <DropdownMenuTrigger className="flex items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+            <span className="flex size-8 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background">
+              {initials}
             </span>
-          </span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel className="flex items-center gap-2">
-              <User className="size-3.5" aria-hidden="true" />
-              {admin?.email}
-            </DropdownMenuLabel>
-            <DropdownMenuItem variant="destructive" onClick={() => logout()} className="gap-2">
-              <LogOut className="size-4" aria-hidden="true" />
-              Sign out
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <span className="hidden text-left leading-tight sm:block">
+              <span className="block text-sm font-medium text-foreground">{admin?.username}</span>
+              <span className="block text-xs capitalize text-muted-foreground">
+                {admin?.role?.replace('_', ' ')}
+              </span>
+            </span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="flex items-center gap-2">
+                <User className="size-3.5" aria-hidden="true" />
+                {admin?.email}
+              </DropdownMenuLabel>
+              <DropdownMenuItem variant="destructive" onClick={() => logout()} className="gap-2">
+                <LogOut className="size-4" aria-hidden="true" />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </header>
   );
 }

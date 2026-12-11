@@ -22,7 +22,7 @@ export function Pagination({ page, limit, total, onPageChange, onLimitChange }: 
   return (
     <div className="flex items-center justify-between px-2 py-4">
       <div className="flex items-center space-x-2">
-        <p className="text-sm text-gray-700">
+        <p className="text-sm text-muted-foreground">
           Showing {startItem} to {endItem} of {total} results…
         </p>
         <Select value={limit.toString()} onValueChange={handleLimitChange}>
@@ -48,7 +48,7 @@ export function Pagination({ page, limit, total, onPageChange, onLimitChange }: 
           <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           Previous
         </Button>
-        <span className="text-sm text-gray-700">
+        <span className="text-sm text-muted-foreground">
           Page {page} of {totalPages}
         </span>
         <Button

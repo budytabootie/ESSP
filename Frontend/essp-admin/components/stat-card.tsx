@@ -34,8 +34,8 @@ export function StatCard({ label, value, icon: Icon, hint, delta, loading, class
               className={cn(
                 'inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium',
                 delta.direction === 'up'
-                  ? 'bg-success/10 text-success'
-                  : 'bg-destructive/10 text-destructive'
+                  ? 'bg-badge-success-bg text-badge-success-fg'
+                  : 'bg-badge-danger-bg text-badge-danger-fg'
               )}
             >
               {delta.direction === 'up' ? (

@@ -9,22 +9,22 @@ export function ToastProvider() {
       toastOptions={{
         duration: 3000,
         style: {
-          background: 'var(--background)',
-          color: 'var(--foreground)',
+          background: 'var(--card)',
+          color: 'var(--card-foreground)',
           border: '1px solid var(--border)',
         },
         success: {
           duration: 3000,
           iconTheme: {
-            primary: '#10b981',
-            secondary: 'var(--foreground)',
+            primary: 'var(--success)',
+            secondary: 'var(--success-foreground)',
           },
         },
         error: {
           duration: 4000,
           iconTheme: {
-            primary: '#ef4444',
-            secondary: 'var(--foreground)',
+            primary: 'var(--destructive)',
+            secondary: 'var(--destructive-foreground)',
           },
         },
       }}

@@ -4,10 +4,10 @@ type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
 
 const tones: Record<Tone, string> = {
   neutral: 'border-border bg-muted text-muted-foreground',
-  success: 'border-success/25 bg-success/10 text-success',
-  warning: 'border-warning/30 bg-warning/15 text-warning-foreground',
-  danger: 'border-destructive/25 bg-destructive/10 text-destructive',
-  info: 'border-info/25 bg-info/10 text-info',
+  success: 'border-badge-success-fg/25 bg-badge-success-bg text-badge-success-fg',
+  warning: 'border-badge-warning-fg/25 bg-badge-warning-bg text-badge-warning-fg',
+  danger: 'border-badge-danger-fg/25 bg-badge-danger-bg text-badge-danger-fg',
+  info: 'border-badge-info-fg/25 bg-badge-info-bg text-badge-info-fg',
 };
 
 const map: Record<string, Tone> = {
@@ -17,12 +17,12 @@ const map: Record<string, Tone> = {
   authorized: 'info',
   pending: 'warning',
   suspended: 'warning',
-  refunded: 'warning',
   processing: 'warning',
   draft: 'neutral',
   disabled: 'neutral',
   inactive: 'neutral',
   archived: 'neutral',
+  refunded: 'warning',
   voided: 'neutral',
   revoked: 'danger',
   failed: 'danger',
