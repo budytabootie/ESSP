@@ -6,9 +6,9 @@ import { useAuth } from '@/lib/auth-context';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from 'cn';
@@ -63,15 +63,16 @@ export function AppHeader() {
           </span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
-          <DropdownMenuLabel className="flex items-center gap-2">
-            <User className="size-3.5" aria-hidden="true" />
-            {admin?.email}
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onClick={() => logout()} className="gap-2">
-            <LogOut className="size-4" aria-hidden="true" />
-            Sign out
-          </DropdownMenuItem>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="flex items-center gap-2">
+              <User className="size-3.5" aria-hidden="true" />
+              {admin?.email}
+            </DropdownMenuLabel>
+            <DropdownMenuItem variant="destructive" onClick={() => logout()} className="gap-2">
+              <LogOut className="size-4" aria-hidden="true" />
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     </header>
