@@ -75,3 +75,6 @@ Frontend/essp-admin/.vercel/
 Frontend/essp-admin/.env*
 Frontend/essp-admin/*.tsbuildinfo
 Frontend/essp-admin/coverage/
+
+# Local-only secrets
+.admin_token_local
