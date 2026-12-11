@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { findInitialTenantEnvironment } from '@/lib/initial-selection';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -75,25 +76,18 @@ export default function ProviderConfigsPage() {
         if (tenantsRes.success && tenantsRes.data) {
           const tenantList = tenantsRes.data.data;
           setTenants(tenantList);
-          if (tenantList.length > 0) {
-            const firstTenantId = tenantList[0].id;
-            startTransition(() => setSelectedTenant(firstTenantId));
 
-            // Fetch environments for first tenant in parallel
-            const envsRes = await apiClient.listEnvironments(firstTenantId);
-            if (mounted && envsRes.success && envsRes.data) {
-              const envList = envsRes.data.data;
-              setEnvironments(envList);
-              if (envList.length > 0) {
-                const firstEnvId = envList[0].id;
-                startTransition(() => setSelectedEnv(firstEnvId));
+          const initial = await findInitialTenantEnvironment(tenantList);
+          if (!mounted) return;
 
-                // Fetch configs for first tenant+env in parallel
-                const configsRes = await apiClient.listProviderConfigs(firstTenantId, firstEnvId);
-                if (mounted && configsRes.success && configsRes.data) {
-                  setConfigs(configsRes.data.data || []);
-                }
-              }
+          if (initial) {
+            setEnvironments(initial.environments);
+            startTransition(() => setSelectedTenant(initial.tenant.id));
+            startTransition(() => setSelectedEnv(initial.environment.id));
+
+            const configsRes = await apiClient.listProviderConfigs(initial.tenant.id, initial.environment.id);
+            if (mounted && configsRes.success && configsRes.data) {
+              setConfigs(configsRes.data.data || []);
             }
           }
         }

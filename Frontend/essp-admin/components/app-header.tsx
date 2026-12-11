@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { MobileNav } from '@/components/mobile-nav';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,18 +39,21 @@ export function AppHeader() {
   const initials = (admin?.username ?? '?').slice(0, 2).toUpperCase();
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-border bg-background/85 px-4 backdrop-blur sm:px-6">
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm">
-        <Link href="/dashboard" className="text-muted-foreground transition-colors hover:text-foreground">
-          Dashboard
-        </Link>
-        {crumbs.map((c, i) => (
-          <span key={i} className="flex items-center gap-1.5">
-            <ChevronRight className="size-3.5 text-muted-foreground/60" aria-hidden="true" />
-            <span className={cn('text-foreground', i === crumbs.length - 1 && 'font-medium')}>{c}</span>
-          </span>
-        ))}
-      </nav>
+    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/85 px-4 backdrop-blur sm:px-6">
+      <div className="flex min-w-0 items-center gap-2">
+        <MobileNav />
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
+          <Link href="/dashboard" className="shrink-0 text-muted-foreground transition-colors hover:text-foreground">
+            Dashboard
+          </Link>
+          {crumbs.map((c, i) => (
+            <span key={i} className="flex min-w-0 items-center gap-1.5">
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" aria-hidden="true" />
+              <span className={cn('truncate text-foreground', i === crumbs.length - 1 && 'font-medium')}>{c}</span>
+            </span>
+          ))}
+        </nav>
+      </div>
 
       <div className="flex items-center gap-1">
         <ThemeToggle />

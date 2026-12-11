@@ -34,7 +34,7 @@ interface Tenant {
 
 type TenantListResponse = PaginatedResponse<Tenant>;
 
-interface Environment {
+export interface Environment {
   id: string;
   tenant_id: string;
   name: string;

@@ -61,10 +61,11 @@ export default function EnvironmentsPage() {
           const tenantList = tenantsRes.data.data || [];
           setTenants(tenantList);
           if (tenantList.length > 0) {
+            // Environments are created per tenant, so select the first tenant
+            // even when it has none yet — that is the page's main action.
             const firstTenantId = tenantList[0].id;
             startTransition(() => setSelectedTenant(firstTenantId));
 
-            // Fetch environments for first tenant in parallel
             const envsRes = await apiClient.listEnvironments(firstTenantId);
             if (mounted && envsRes.success && envsRes.data) {
               setEnvironments(envsRes.data.data || []);
