@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { useModules, useScenarios, useTenants } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -14,6 +15,10 @@ import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
 import { StatusBadge } from '@/components/status-badge';
 import { EmptyState } from '@/components/empty-state';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import toast from 'react-hot-toast';
 
 interface Tenant {
   id: string;
@@ -40,12 +45,8 @@ interface Scenario {
 }
 
 export default function ScenariosPage() {
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [modules, setModules] = useState<Module[]>([]);
-  const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<string>('global');
   const [selectedModule, setSelectedModule] = useState('');
-  const [loadingScenario, setLoadingScenario] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingScenario, setEditingScenario] = useState<Scenario | null>(null);
   const [formData, setFormData] = useState({
@@ -58,42 +59,23 @@ export default function ScenariosPage() {
     status: 'active',
   });
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Scenario | null>(null);
 
-  useEffect(() => {
-    const fetchInitialData = async () => {
-      try {
-        const [tenantsRes, modulesRes, scenariosRes] = await Promise.all([
-          apiClient.listTenants(1, 100),
-          apiClient.listModules(),
-          apiClient.listScenarios(),
-        ]);
+  const tenantsQuery = useTenants();
+  const tenants: Tenant[] = tenantsQuery.data?.data ?? [];
+  const modulesQuery = useModules();
+  const modules: Module[] = modulesQuery.data?.data ?? [];
+  const scenariosQuery = useScenarios();
 
-        if (tenantsRes.success && tenantsRes.data) {
-          setTenants(tenantsRes.data.data);
-        }
-
-        if (modulesRes.success && modulesRes.data) {
-          setModules(modulesRes.data.data);
-        }
-
-        if (scenariosRes.success && scenariosRes.data) {
-          setScenarios(scenariosRes.data.data || []);
-        }
-      } catch (error) {
-        console.error('Failed to fetch initial data:', error);
-      } finally {
-        setLoadingScenario(false);
-      }
-    };
-
-    fetchInitialData();
-  }, []);
-
-  const filteredScenarios = useMemo(() => scenarios.filter((s) => {
-    const tenantMatch = selectedTenant === 'global' ? !s.tenant_id : s.tenant_id === selectedTenant;
-    const moduleMatch = !selectedModule || s.module_id === selectedModule;
-    return tenantMatch && moduleMatch;
-  }), [scenarios, selectedTenant, selectedModule]);
+  const filteredScenarios = useMemo(() => {
+    const list: Scenario[] = scenariosQuery.data?.data ?? [];
+    return list.filter((s) => {
+      const tenantMatch =
+        selectedTenant === 'global' ? !s.tenant_id : s.tenant_id === selectedTenant;
+      const moduleMatch = !selectedModule || s.module_id === selectedModule;
+      return tenantMatch && moduleMatch;
+    });
+  }, [scenariosQuery.data, selectedTenant, selectedModule]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,11 +111,7 @@ export default function ScenariosPage() {
       setDialogOpen(false);
       setFormData({ tenant_id: '', module_id: '', code: '', name: '', description: '', rules: '{}', status: 'active' });
       setEditingScenario(null);
-
-      const response = await apiClient.listScenarios();
-      if (response.success && response.data) {
-        setScenarios(response.data.data || []);
-      }
+      await scenariosQuery.refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
     }
@@ -153,17 +131,15 @@ export default function ScenariosPage() {
     setDialogOpen(true);
   };
 
-  const handleDelete = async (scenarioId: string) => {
-    if (confirm('Are you sure you want to delete this scenario?')) {
-      try {
-        await apiClient.deleteScenario(scenarioId);
-        const response = await apiClient.listScenarios();
-        if (response.success && response.data) {
-          setScenarios(response.data.data || []);
-        }
-      } catch (error) {
-        console.error('Failed to delete scenario:', error);
-      }
+  const handleDelete = async () => {
+    if (!pendingDelete) return;
+    try {
+      await apiClient.deleteScenario(pendingDelete.id);
+      toast.success(`Scenario "${pendingDelete.name}" deleted`);
+      await scenariosQuery.refetch();
+    } catch (error) {
+      console.error('Failed to delete scenario:', error);
+      toast.error('Failed to delete scenario');
     }
   };
 
@@ -325,12 +301,10 @@ export default function ScenariosPage() {
           </div>
         }
       >
-        {loadingScenario ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {scenariosQuery.isPending ? (
+          <TableLoading label="Loading scenarios" />
+        ) : scenariosQuery.isError ? (
+          <TableError what="scenarios" onRetry={() => scenariosQuery.refetch()} />
         ) : filteredScenarios.length === 0 ? (
           <EmptyState
             icon={Layers}
@@ -372,7 +346,7 @@ export default function ScenariosPage() {
                       <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(scenario)} aria-label="Edit scenario">
                         <Pencil className="w-4 h-4" aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(scenario.id)} aria-label="Delete scenario">
+                      <Button variant="ghost" size="icon-sm" onClick={() => setPendingDelete(scenario)} aria-label={`Delete scenario ${scenario.name}`}>
                         <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </Button>
                     </div>
@@ -383,6 +357,18 @@ export default function ScenariosPage() {
           </Table>
         )}
       </DataTableCard>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title="Delete scenario"
+        description={
+          pendingDelete
+            ? `"${pendingDelete.name}" (${pendingDelete.code}) stops being available for simulation. This cannot be undone.`
+            : ''
+        }
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

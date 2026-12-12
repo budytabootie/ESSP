@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { useTenants } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -16,6 +17,9 @@ import { SearchBar } from '@/components/search-bar';
 import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
 import { StatusBadge } from '@/components/status-badge';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import toast from 'react-hot-toast';
 
@@ -30,47 +34,28 @@ interface Tenant {
 }
 
 export default function TenantsPage() {
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTenant, setEditingTenant] = useState<Tenant | null>(null);
   const [formData, setFormData] = useState({ name: '', slug: '', status: 'active' });
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Tenant | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const { page, limit, setLimit, goToPage } = usePagination(20);
 
-  const fetchTenants = useCallback(async () => {
-    try {
-      const response = await apiClient.listTenants(page, limit);
-      if (response.success && response.data) {
-        setTenants(response.data.data);
-        setTotal(response.data.total);
-      } else if (!response.success) {
-        toast.error('Failed to load tenants');
-      }
-    } catch (error) {
-      console.error('Failed to fetch tenants:', error);
-      toast.error('Failed to load tenants');
-    } finally {
-      setLoading(false);
-    }
-  }, [page, limit]);
-
-  useEffect(() => {
-    // Initial/param-driven fetch: state settles from async result.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchTenants();
-  }, [fetchTenants]);
+  const { data, isPending, isError, refetch } = useTenants(page, limit);
+  const total = data?.total ?? 0;
 
   // Client-side filtering is fast for small datasets (derived, not stored).
+  // The list is read inside the callback so the dependency is the query data,
+  // not a new array identity on every render.
   const filteredTenants = useMemo(() => {
+    const list: Tenant[] = data?.data ?? [];
     const q = searchQuery.toLowerCase();
-    if (!q) return tenants;
-    return tenants.filter(
+    if (!q) return list;
+    return list.filter(
       (t) => t.name.toLowerCase().includes(q) || t.slug.toLowerCase().includes(q)
     );
-  }, [searchQuery, tenants]);
+  }, [searchQuery, data]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +72,7 @@ export default function TenantsPage() {
       setDialogOpen(false);
       setFormData({ name: '', slug: '', status: 'active' });
       setEditingTenant(null);
-      fetchTenants();
+      await refetch();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Operation failed';
       setError(message);
@@ -101,16 +86,15 @@ export default function TenantsPage() {
     setDialogOpen(true);
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm('Are you sure you want to delete this tenant?')) {
-      try {
-        await apiClient.deleteTenant(id);
-        toast.success('Tenant deleted successfully');
-        fetchTenants();
-      } catch (error) {
-        console.error('Failed to delete tenant:', error);
-        toast.error('Failed to delete tenant');
-      }
+  const handleDelete = async () => {
+    if (!pendingDelete) return;
+    try {
+      await apiClient.deleteTenant(pendingDelete.id);
+      toast.success(`Tenant "${pendingDelete.name}" deleted`);
+      await refetch();
+    } catch (error) {
+      console.error('Failed to delete tenant:', error);
+      toast.error('Failed to delete tenant');
     }
   };
 
@@ -192,12 +176,10 @@ export default function TenantsPage() {
           ) : undefined
         }
       >
-        {loading ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {isPending ? (
+          <TableLoading label="Loading tenants" />
+        ) : isError ? (
+          <TableError what="tenants" onRetry={() => refetch()} />
         ) : filteredTenants.length === 0 ? (
           <EmptyState
             icon={Users}
@@ -229,7 +211,7 @@ export default function TenantsPage() {
                       <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(tenant)} aria-label="Edit tenant">
                         <Pencil className="w-4 h-4" aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(tenant.id)} aria-label="Delete tenant">
+                      <Button variant="ghost" size="icon-sm" onClick={() => setPendingDelete(tenant)} aria-label={`Delete tenant ${tenant.name}`}>
                         <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </Button>
                     </div>
@@ -240,6 +222,18 @@ export default function TenantsPage() {
           </Table>
         )}
       </DataTableCard>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title="Delete tenant"
+        description={
+          pendingDelete
+            ? `This permanently deletes "${pendingDelete.name}" and everything under it: environments, API keys, webhooks and configurations. This cannot be undone.`
+            : ''
+        }
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { useEnvironments, useTenants } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -14,6 +15,10 @@ import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
 import { StatusBadge } from '@/components/status-badge';
 import { EmptyState } from '@/components/empty-state';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import toast from 'react-hot-toast';
 
 interface Tenant {
   id: string;
@@ -34,10 +39,6 @@ interface Environment {
 }
 
 export default function EnvironmentsPage() {
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [environments, setEnvironments] = useState<Environment[]>([]);
-  const [selectedTenant, setSelectedTenant] = useState('');
-  const [isPending, startTransition] = useTransition();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingEnv, setEditingEnv] = useState<Environment | null>(null);
   const [formData, setFormData] = useState({
@@ -47,58 +48,19 @@ export default function EnvironmentsPage() {
     status: 'active',
   });
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Environment | null>(null);
 
-  // Fetch tenants and first tenant's environments in parallel
-  useEffect(() => {
-    let mounted = true;
-    const fetchInitialData = async () => {
-      try {
-        const tenantsRes = await apiClient.listTenants(1, 100);
+  // Environments are created per tenant, so this page keeps the first tenant
+  // even when it has none yet: creating one is the page's main action.
+  const [pickedTenant, setPickedTenant] = useState('');
 
-        if (!mounted) return;
+  const tenantsQuery = useTenants();
+  const tenants: Tenant[] = tenantsQuery.data?.data ?? [];
+  const selectedTenant = pickedTenant || tenants[0]?.id || '';
+  const setSelectedTenant = setPickedTenant;
 
-        if (tenantsRes.success && tenantsRes.data) {
-          const tenantList = tenantsRes.data.data || [];
-          setTenants(tenantList);
-          if (tenantList.length > 0) {
-            // Environments are created per tenant, so select the first tenant
-            // even when it has none yet — that is the page's main action.
-            const firstTenantId = tenantList[0].id;
-            startTransition(() => setSelectedTenant(firstTenantId));
-
-            const envsRes = await apiClient.listEnvironments(firstTenantId);
-            if (mounted && envsRes.success && envsRes.data) {
-              setEnvironments(envsRes.data.data || []);
-            }
-          }
-        }
-      } catch (error) {
-        console.error('Failed to fetch initial data:', error);
-      }
-    };
-
-    fetchInitialData();
-    return () => { mounted = false; };
-  }, []);
-
-  useEffect(() => {
-    if (selectedTenant) {
-      let mounted = true;
-      const fetchEnvironments = async () => {
-        try {
-          const response = await apiClient.listEnvironments(selectedTenant);
-          if (mounted && response.success && response.data) {
-            setEnvironments(response.data.data || []);
-          }
-        } catch (error) {
-          console.error('Failed to fetch environments:', error);
-        }
-      };
-
-      fetchEnvironments();
-      return () => { mounted = false; };
-    }
-  }, [selectedTenant]);
+  const environmentsQuery = useEnvironments(selectedTenant);
+  const environments: Environment[] = environmentsQuery.data?.data ?? [];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,11 +80,7 @@ export default function EnvironmentsPage() {
       setDialogOpen(false);
       setFormData({ name: '', slug: '', execution_mode: 'simulation', status: 'active' });
       setEditingEnv(null);
-      // Refresh list
-      const response = await apiClient.listEnvironments(selectedTenant);
-      if (response.success && response.data) {
-        setEnvironments(response.data.data || []);
-      }
+      await environmentsQuery.refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
     }
@@ -139,17 +97,15 @@ export default function EnvironmentsPage() {
     setDialogOpen(true);
   };
 
-  const handleDelete = async (envId: string) => {
-    if (confirm('Are you sure you want to delete this environment?')) {
-      try {
-        await apiClient.deleteEnvironment(selectedTenant, envId);
-        const response = await apiClient.listEnvironments(selectedTenant);
-        if (response.success && response.data) {
-          setEnvironments(response.data.data || []);
-        }
-      } catch (error) {
-        console.error('Failed to delete environment:', error);
-      }
+  const handleDelete = async () => {
+    if (!pendingDelete) return;
+    try {
+      await apiClient.deleteEnvironment(selectedTenant, pendingDelete.id);
+      toast.success(`Environment "${pendingDelete.name}" deleted`);
+      await environmentsQuery.refetch();
+    } catch (error) {
+      console.error('Failed to delete environment:', error);
+      toast.error('Failed to delete environment');
     }
   };
 
@@ -263,12 +219,10 @@ export default function EnvironmentsPage() {
           </div>
         }
       >
-        {isPending && environments.length === 0 ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {environmentsQuery.isPending ? (
+          <TableLoading label="Loading environments" />
+        ) : environmentsQuery.isError ? (
+          <TableError what="environments" onRetry={() => environmentsQuery.refetch()} />
         ) : environments.length === 0 ? (
           <EmptyState icon={Server} title="No environments found" description="Create an environment for the selected tenant." />
         ) : (
@@ -302,7 +256,7 @@ export default function EnvironmentsPage() {
                       <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(env)} aria-label="Edit environment">
                         <Pencil className="w-4 h-4" aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(env.id)} aria-label="Delete environment">
+                      <Button variant="ghost" size="icon-sm" onClick={() => setPendingDelete(env)} aria-label={`Delete environment ${env.name}`}>
                         <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </Button>
                     </div>
@@ -313,6 +267,18 @@ export default function EnvironmentsPage() {
           </Table>
         )}
       </DataTableCard>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title="Delete environment"
+        description={
+          pendingDelete
+            ? `This deletes the "${pendingDelete.name}" environment and its API keys, webhooks and provider configs. This cannot be undone.`
+            : ''
+        }
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

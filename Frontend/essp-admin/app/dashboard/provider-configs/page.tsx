@@ -1,8 +1,14 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
-import { findInitialTenantEnvironment } from '@/lib/initial-selection';
+import {
+  useEnvironments,
+  useInitialScope,
+  useProviderConfigs,
+  useProviders,
+  useTenants,
+} from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -14,6 +20,10 @@ import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
 import { StatusBadge } from '@/components/status-badge';
 import { EmptyState } from '@/components/empty-state';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import toast from 'react-hot-toast';
 
 interface Tenant {
   id: string;
@@ -44,13 +54,6 @@ interface ProviderConfig {
 }
 
 export default function ProviderConfigsPage() {
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [environments, setEnvironments] = useState<Environment[]>([]);
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [configs, setConfigs] = useState<ProviderConfig[]>([]);
-  const [selectedTenant, setSelectedTenant] = useState('');
-  const [selectedEnv, setSelectedEnv] = useState('');
-  const [isPending, startTransition] = useTransition();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingConfig, setEditingConfig] = useState<ProviderConfig | null>(null);
   const [formData, setFormData] = useState({
@@ -60,93 +63,33 @@ export default function ProviderConfigsPage() {
     status: 'active',
   });
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<ProviderConfig | null>(null);
 
-  // Fetch all independent initial data in parallel
-  useEffect(() => {
-    let mounted = true;
-    const fetchInitialData = async () => {
-      try {
-        const [tenantsRes, providersRes] = await Promise.all([
-          apiClient.listTenants(1, 100),
-          apiClient.listProviders(),
-        ]);
+  const [pickedTenant, setPickedTenant] = useState('');
+  const [pickedEnv, setPickedEnv] = useState('');
 
-        if (!mounted) return;
+  const tenantsQuery = useTenants();
+  const tenants: Tenant[] = tenantsQuery.data?.data ?? [];
+  const initialQuery = useInitialScope(tenants);
 
-        if (tenantsRes.success && tenantsRes.data) {
-          const tenantList = tenantsRes.data.data;
-          setTenants(tenantList);
+  const selectedTenant = pickedTenant || initialQuery.data?.tenant.id || '';
+  const environmentsQuery = useEnvironments(selectedTenant);
+  const environments: Environment[] = pickedTenant
+    ? (environmentsQuery.data?.data ?? [])
+    : (initialQuery.data?.environments ?? []);
+  const selectedEnv = pickedEnv || initialQuery.data?.environment.id || '';
 
-          const initial = await findInitialTenantEnvironment(tenantList);
-          if (!mounted) return;
+  const providersQuery = useProviders();
+  const providers: Provider[] = providersQuery.data?.data ?? [];
 
-          if (initial) {
-            setEnvironments(initial.environments);
-            startTransition(() => setSelectedTenant(initial.tenant.id));
-            startTransition(() => setSelectedEnv(initial.environment.id));
+  const configsQuery = useProviderConfigs(selectedTenant, selectedEnv);
+  const configs: ProviderConfig[] = configsQuery.data?.data ?? [];
 
-            const configsRes = await apiClient.listProviderConfigs(initial.tenant.id, initial.environment.id);
-            if (mounted && configsRes.success && configsRes.data) {
-              setConfigs(configsRes.data.data || []);
-            }
-          }
-        }
-
-        if (providersRes.success && providersRes.data) {
-          setProviders(providersRes.data.data);
-        }
-      } catch (error) {
-        console.error('Failed to fetch initial data:', error);
-      }
-    };
-
-    fetchInitialData();
-    return () => { mounted = false; };
-  }, []);
-
-  useEffect(() => {
-    if (selectedTenant) {
-      let mounted = true;
-      const fetchEnvironments = async () => {
-        try {
-          const response = await apiClient.listEnvironments(selectedTenant);
-          if (mounted && response.success && response.data) {
-            const envList = response.data.data;
-            setEnvironments(envList);
-            if (envList.length > 0) {
-              startTransition(() => setSelectedEnv(envList[0].id));
-            } else {
-              startTransition(() => setSelectedEnv(''));
-            }
-          }
-        } catch (error) {
-          console.error('Failed to fetch environments:', error);
-        }
-      };
-
-      fetchEnvironments();
-      return () => { mounted = false; };
-    }
-  }, [selectedTenant]);
-
-  useEffect(() => {
-    if (selectedTenant && selectedEnv) {
-      let mounted = true;
-      const fetchConfigs = async () => {
-        try {
-          const response = await apiClient.listProviderConfigs(selectedTenant, selectedEnv);
-          if (mounted && response.success && response.data) {
-            setConfigs(response.data.data || []);
-          }
-        } catch (error) {
-          console.error('Failed to fetch configs:', error);
-        }
-      };
-
-      fetchConfigs();
-      return () => { mounted = false; };
-    }
-  }, [selectedTenant, selectedEnv]);
+  const setSelectedTenant = (id: string) => {
+    setPickedTenant(id);
+    setPickedEnv('');
+  };
+  const setSelectedEnv = setPickedEnv;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,11 +124,7 @@ export default function ProviderConfigsPage() {
       setDialogOpen(false);
       setFormData({ module_id: '', provider_id: '', configuration: '{}', status: 'active' });
       setEditingConfig(null);
-
-      const response = await apiClient.listProviderConfigs(selectedTenant, selectedEnv);
-      if (response.success && response.data) {
-        setConfigs(response.data.data || []);
-      }
+      await configsQuery.refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
     }
@@ -202,17 +141,15 @@ export default function ProviderConfigsPage() {
     setDialogOpen(true);
   };
 
-  const handleDelete = async (configId: string) => {
-    if (confirm('Are you sure you want to delete this provider config?')) {
-      try {
-        await apiClient.deleteProviderConfig(selectedTenant, selectedEnv, configId);
-        const response = await apiClient.listProviderConfigs(selectedTenant, selectedEnv);
-        if (response.success && response.data) {
-          setConfigs(response.data.data || []);
-        }
-      } catch (error) {
-        console.error('Failed to delete config:', error);
-      }
+  const handleDelete = async () => {
+    if (!pendingDelete) return;
+    try {
+      await apiClient.deleteProviderConfig(selectedTenant, selectedEnv, pendingDelete.id);
+      toast.success('Provider config deleted');
+      await configsQuery.refetch();
+    } catch (error) {
+      console.error('Failed to delete config:', error);
+      toast.error('Failed to delete provider config');
     }
   };
 
@@ -327,12 +264,10 @@ export default function ProviderConfigsPage() {
           </div>
         }
       >
-        {isPending && configs.length === 0 ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {configsQuery.isPending ? (
+          <TableLoading label="Loading provider configs" />
+        ) : configsQuery.isError ? (
+          <TableError what="provider configs" onRetry={() => configsQuery.refetch()} />
         ) : configs.length === 0 ? (
           <EmptyState icon={SlidersHorizontal} title="No configurations found" description="Add a provider configuration for this environment." />
         ) : (
@@ -362,7 +297,7 @@ export default function ProviderConfigsPage() {
                       <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(config)} aria-label="Edit config">
                         <Pencil className="w-4 h-4" aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(config.id)} aria-label="Delete config">
+                      <Button variant="ghost" size="icon-sm" onClick={() => setPendingDelete(config)} aria-label="Delete provider config">
                         <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </Button>
                     </div>
@@ -373,6 +308,18 @@ export default function ProviderConfigsPage() {
           </Table>
         )}
       </DataTableCard>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title="Delete provider config"
+        description={
+          pendingDelete
+            ? `Removes this provider configuration from the selected environment. Transactions that depended on it fall back to defaults. This cannot be undone.`
+            : ''
+        }
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
-import { apiClient } from '@/lib/api-client';
+import { useState } from 'react';
+import { useAuditLogs } from '@/lib/queries';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -11,6 +11,8 @@ import { ScrollText } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
 import { EmptyState } from '@/components/empty-state';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
 
 interface AuditLog {
   id: string;
@@ -26,32 +28,12 @@ interface AuditLog {
 }
 
 export default function AuditLogsPage() {
-  const [logs, setLogs] = useState<AuditLog[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [, startTransition] = useTransition();
   const [filterAction, setFilterAction] = useState('');
   const [filterResource, setFilterResource] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    let mounted = true;
-    const fetchLogs = async () => {
-      try {
-        const response = await apiClient.listAuditLogs();
-        if (mounted && response.success && response.data) {
-          const list = response.data.data || [];
-          startTransition(() => setLogs(list));
-        }
-      } catch (error) {
-        console.error('Failed to fetch audit logs:', error);
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    };
-
-    fetchLogs();
-    return () => { mounted = false; };
-  }, []);
+  const { data, isPending, isError, refetch } = useAuditLogs();
+  const logs: AuditLog[] = data?.data ?? [];
 
   const filteredLogs = logs.filter((log) => {
     const actionMatch = !filterAction || log.action === filterAction;
@@ -129,12 +111,10 @@ export default function AuditLogsPage() {
           </div>
         }
       >
-        {loading ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {isPending ? (
+          <TableLoading label="Loading audit logs" />
+        ) : isError ? (
+          <TableError what="audit logs" onRetry={() => refetch()} />
         ) : filteredLogs.length === 0 ? (
           <EmptyState
             icon={ScrollText}
@@ -167,9 +147,9 @@ export default function AuditLogsPage() {
                   </TableCell>
                   <TableCell className="font-mono text-sm">{log.resource_type}</TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">
-                    {log.resource_id ? `${log.resource_id.slice(0, 8)}…` : '—'}
+                    {log.resource_id ? `${log.resource_id.slice(0, 8)}…` : <span className="text-muted-foreground/70">none</span>}
                   </TableCell>
-                  <TableCell className="pr-4 text-sm text-muted-foreground">{log.ip_address || '—'}</TableCell>
+                  <TableCell className="pr-4 text-sm text-muted-foreground">{log.ip_address || <span className="text-muted-foreground/70">none</span>}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

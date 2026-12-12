@@ -90,7 +90,7 @@
   --info-foreground: oklch(0.99 0.01 250);
   --border: oklch(0.912 0.008 265);
   --input: oklch(0.9 0.01 265);
-  --ring: oklch(0.5 0.1 195 / 55%);
+  --ring: oklch(0.5 0.1 195);
   /* Status pill tokens: text tuned to clear AA at 12px on its own tint. */
   --badge-success-fg: oklch(0.44 0.11 158);
   --badge-success-bg: oklch(0.955 0.035 158);
@@ -114,7 +114,7 @@
   --sidebar-accent: oklch(0.96 0.022 195);
   --sidebar-accent-foreground: oklch(0.36 0.07 195);
   --sidebar-border: oklch(0.912 0.008 265);
-  --sidebar-ring: oklch(0.5 0.1 195 / 55%);
+  --sidebar-ring: oklch(0.5 0.1 195);
   color-scheme: light;
 }
 
@@ -144,7 +144,7 @@
   --info-foreground: oklch(0.2 0.04 250);
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.65 0.095 193 / 60%);
+  --ring: oklch(0.7 0.1 193);
   /* Status pills need lighter text and a darker tint on dark surfaces. */
   --badge-success-fg: oklch(0.82 0.13 158);
   --badge-success-bg: oklch(0.29 0.05 158);
@@ -166,7 +166,7 @@
   --sidebar-accent: oklch(0.3 0.045 195);
   --sidebar-accent-foreground: oklch(0.88 0.06 195);
   --sidebar-border: oklch(1 0 0 / 9%);
-  --sidebar-ring: oklch(0.65 0.095 193 / 60%);
+  --sidebar-ring: oklch(0.7 0.1 193);
   color-scheme: dark;
 }
 
@@ -176,6 +176,54 @@
   }
   body {
     @apply bg-background font-sans text-foreground;
+  }
+  /* Tailwind preflight resets buttons to cursor: default, which makes every
+     control look like plain text. Set the affordance once here. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='menuitem'],
+  [role='option'],
+  [role='tab'],
+  label[for],
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled='true'],
+  select:disabled {
+    cursor: not-allowed;
+  }
+  /* Touch devices and small screens need a 44px hit area; pointer-precise
+     devices keep the compact desktop density. Target the element, not
+     data-slot: DialogTrigger asChild replaces that attribute with
+     "dialog-trigger", so a data-slot selector misses every primary action. */
+  @media (pointer: coarse), (max-width: 767px) {
+    button,
+    [role='menuitem'],
+    [data-slot='select-trigger'],
+    [data-slot='dropdown-menu-trigger'],
+    [data-slot='sheet-trigger'] {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    nav[aria-label='Breadcrumb'] a,
+    header a,
+    /* Link styled as a button (buttonVariants on an <a>) needs the same
+       hit area; it is an <a>, so the button rule above misses it. */
+    a[class*='inline-flex'][class*='items-center'] {
+      min-height: 44px;
+    }
+  }
+  /* Non-essential motion off for users who ask. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 

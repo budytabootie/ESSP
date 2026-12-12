@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
+import { useTenants, useTransactions } from '@/lib/queries';
 import { PageHeader } from '@/components/page-header';
 import { StatCard } from '@/components/stat-card';
 import { DataTableCard } from '@/components/data-table-card';
 import { StatusBadge } from '@/components/status-badge';
 import { EmptyState } from '@/components/empty-state';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from 'cn';
@@ -24,49 +27,50 @@ interface RecentTx {
 }
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState({ tenants: 0, environments: 0, apiKeys: 0, transactions: 0 });
-  const [recent, setRecent] = useState<RecentTx[]>([]);
-  const [loading, setLoading] = useState(true);
+  const tenantsQuery = useTenants();
+  const recentQuery = useTransactions({ limit: 5 });
 
-  useEffect(() => {
-    let mounted = true;
-    const fetchAll = async () => {
-      try {
-        const [tenantsRes, txRes] = await Promise.all([
-          apiClient.listTenants(1, 100),
-          apiClient.listTransactions({ limit: 5 }),
-        ]);
-        if (!mounted) return;
+  const tenantList = tenantsQuery.data?.data ?? [];
+  const recent: RecentTx[] = (recentQuery.data?.data ?? []) as RecentTx[];
 
-        const tenantList = tenantsRes.data?.data ?? [];
-        const environments = await Promise.all(
-          tenantList.map((t) => apiClient.listEnvironments(t.id).then((r) => r.data?.data ?? []))
-        );
-        const envs = environments.flat();
-        const keyCounts = await Promise.all(
-          envs.flatMap((env) => {
-            const tenant = tenantList.find((t) => t.id === env.tenant_id);
-            return tenant ? [apiClient.listAPIKeys(tenant.id, env.id).then((r) => r.data?.total ?? 0)] : [];
-          })
-        );
-        if (!mounted) return;
+  // Environment and key counts need one request per tenant and per environment.
+  // They are derived from the tenant list, so they wait for it.
+  const countsQuery = useQuery({
+    queryKey: ['dashboard-counts', tenantList.map((t) => t.id).join(',')],
+    enabled: tenantList.length > 0,
+    queryFn: async () => {
+      const envLists = await Promise.all(
+        tenantList.map(async (t) => {
+          const res = await apiClient.listEnvironments(t.id);
+          return (res.data?.data ?? []).map((env) => ({ tenantId: t.id, envId: env.id }));
+        })
+      );
+      const envs = envLists.flat();
+      const keyCounts = await Promise.all(
+        envs.map(async ({ tenantId, envId }) => {
+          const res = await apiClient.listAPIKeys(tenantId, envId);
+          return res.data?.total ?? 0;
+        })
+      );
+      return { environments: envs.length, apiKeys: keyCounts.reduce((s, n) => s + n, 0) };
+    },
+  });
 
-        setStats({
-          tenants: tenantsRes.data?.total ?? 0,
-          environments: envs.length,
-          apiKeys: keyCounts.reduce((s, n) => s + n, 0),
-          transactions: txRes.data?.total ?? 0,
-        });
-        setRecent((txRes.data?.data ?? []) as RecentTx[]);
-      } catch (error) {
-        console.error('Failed to fetch dashboard data:', error);
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    };
-    fetchAll();
-    return () => { mounted = false; };
-  }, []);
+  const isPending = tenantsQuery.isPending || recentQuery.isPending || countsQuery.isPending;
+  const isError = tenantsQuery.isError || recentQuery.isError || countsQuery.isError;
+
+  const stats = {
+    tenants: tenantsQuery.data?.total ?? 0,
+    environments: countsQuery.data?.environments ?? 0,
+    apiKeys: countsQuery.data?.apiKeys ?? 0,
+    transactions: recentQuery.data?.total ?? 0,
+  };
+
+  const retry = () => {
+    void tenantsQuery.refetch();
+    void recentQuery.refetch();
+    void countsQuery.refetch();
+  };
 
   return (
     <div className="space-y-6">
@@ -81,10 +85,10 @@ export default function DashboardPage() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Total tenants" value={stats.tenants} icon={Users} loading={loading} hint="all time" />
-        <StatCard label="Environments" value={stats.environments} icon={Server} loading={loading} hint="across tenants" />
-        <StatCard label="API keys" value={stats.apiKeys} icon={Key} loading={loading} hint="active + revoked" />
-        <StatCard label="Transactions" value={stats.transactions} icon={Activity} loading={loading} hint="all time" />
+        <StatCard label="Total tenants" value={stats.tenants} icon={Users} loading={isPending} hint="all time" />
+        <StatCard label="Environments" value={stats.environments} icon={Server} loading={isPending} hint="across tenants" />
+        <StatCard label="API keys" value={stats.apiKeys} icon={Key} loading={isPending} hint="active + revoked" />
+        <StatCard label="Transactions" value={stats.transactions} icon={Activity} loading={isPending} hint="all time" />
       </div>
 
       <DataTableCard
@@ -96,12 +100,10 @@ export default function DashboardPage() {
           </Link>
         }
       >
-        {loading ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {isPending ? (
+          <TableLoading label="Loading recent transactions" rows={4} />
+        ) : isError ? (
+          <TableError what="dashboard data" onRetry={retry} />
         ) : recent.length === 0 ? (
           <EmptyState icon={Receipt} title="No transactions yet" description="Transactions will appear here once processed." />
         ) : (
@@ -118,7 +120,7 @@ export default function DashboardPage() {
               {recent.map((tx) => (
                 <TableRow key={tx.id}>
                   <TableCell className="pl-4 font-mono text-xs">{tx.transaction_ref}</TableCell>
-                  <TableCell>{tx.tenant_name || '—'}</TableCell>
+                  <TableCell>{tx.tenant_name || <span className="text-muted-foreground">unknown tenant</span>}</TableCell>
                   <TableCell><StatusBadge status={tx.status} /></TableCell>
                   <TableCell className="pr-4 text-right tabular">
                     {new Intl.NumberFormat('en-US', { style: 'currency', currency: tx.currency || 'USD' }).format(tx.amount_minor / 100)}

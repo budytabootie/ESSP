@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '@/lib/api-client';
+import { useState } from 'react';
+import { useTransactions } from '@/lib/queries';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,6 +12,8 @@ import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
 import { StatusBadge } from '@/components/status-badge';
 import { EmptyState } from '@/components/empty-state';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
 
 interface Transaction {
   id: string;
@@ -30,8 +32,6 @@ interface Transaction {
 }
 
 export default function TransactionsPage() {
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({
     tenant_id: '',
     module_id: '',
@@ -40,24 +40,8 @@ export default function TransactionsPage() {
     limit: 20,
   });
 
-  const fetchTransactions = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await apiClient.listTransactions(filters);
-      if (response.success && response.data) {
-        setTransactions(response.data.data || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch transactions:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [filters]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchTransactions();
-  }, [fetchTransactions]);
+  const { data, isPending, isError, refetch } = useTransactions(filters);
+  const transactions: Transaction[] = data?.data ?? [];
 
   const formatAmount = (amountMinor: number, currency: string) => {
     const amount = amountMinor / 100;
@@ -115,7 +99,7 @@ export default function TransactionsPage() {
                 className="w-full sm:w-40"
               />
             </div>
-            <Button onClick={fetchTransactions} className="w-full sm:w-auto">
+            <Button onClick={() => refetch()} className="w-full sm:w-auto">
               <Search className="w-4 h-4 mr-2" />
               Search
             </Button>
@@ -145,12 +129,10 @@ export default function TransactionsPage() {
           </div>
         }
       >
-        {loading ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {isPending ? (
+          <TableLoading label="Loading transactions" />
+        ) : isError ? (
+          <TableError what="transactions" onRetry={() => refetch()} />
         ) : transactions.length === 0 ? (
           <EmptyState
             icon={Receipt}

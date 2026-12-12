@@ -1,8 +1,13 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
-import { findInitialTenantEnvironment } from '@/lib/initial-selection';
+import {
+  useEnvironments,
+  useInitialScope,
+  useTenants,
+  useWebhooks,
+} from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -15,6 +20,10 @@ import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
 import { StatusBadge } from '@/components/status-badge';
 import { EmptyState } from '@/components/empty-state';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import toast from 'react-hot-toast';
 
 interface Tenant {
   id: string;
@@ -40,12 +49,6 @@ interface Webhook {
 }
 
 export default function WebhooksPage() {
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [environments, setEnvironments] = useState<Environment[]>([]);
-  const [webhooks, setWebhooks] = useState<Webhook[]>([]);
-  const [selectedTenant, setSelectedTenant] = useState('');
-  const [selectedEnv, setSelectedEnv] = useState('');
-  const [isPending, startTransition] = useTransition();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingWebhook, setEditingWebhook] = useState<Webhook | null>(null);
   const [formData, setFormData] = useState({
@@ -55,86 +58,30 @@ export default function WebhooksPage() {
     status: 'active',
   });
   const [error, setError] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Webhook | null>(null);
 
-  // Fetch tenants and first tenant's environments in parallel
-  useEffect(() => {
-    let mounted = true;
-    const fetchInitialData = async () => {
-      try {
-        const tenantsRes = await apiClient.listTenants(1, 100);
-        if (!mounted) return;
+  const [pickedTenant, setPickedTenant] = useState('');
+  const [pickedEnv, setPickedEnv] = useState('');
 
-        if (tenantsRes.success && tenantsRes.data) {
-          const tenantList = tenantsRes.data.data || [];
-          setTenants(tenantList);
+  const tenantsQuery = useTenants();
+  const tenants: Tenant[] = tenantsQuery.data?.data ?? [];
+  const initialQuery = useInitialScope(tenants);
 
-          const initial = await findInitialTenantEnvironment(tenantList);
-          if (!mounted) return;
+  const selectedTenant = pickedTenant || initialQuery.data?.tenant.id || '';
+  const environmentsQuery = useEnvironments(selectedTenant);
+  const environments: Environment[] = pickedTenant
+    ? (environmentsQuery.data?.data ?? [])
+    : (initialQuery.data?.environments ?? []);
+  const selectedEnv = pickedEnv || initialQuery.data?.environment.id || '';
 
-          if (initial) {
-            setEnvironments(initial.environments);
-            startTransition(() => setSelectedTenant(initial.tenant.id));
-            startTransition(() => setSelectedEnv(initial.environment.id));
+  const webhooksQuery = useWebhooks(selectedTenant, selectedEnv);
+  const webhooks: Webhook[] = webhooksQuery.data?.data ?? [];
 
-            const webhooksRes = await apiClient.listWebhooks(initial.tenant.id, initial.environment.id);
-            if (mounted && webhooksRes.success && webhooksRes.data) {
-              setWebhooks(webhooksRes.data.data || []);
-            }
-          }
-        }
-      } catch (error) {
-        console.error('Failed to fetch initial data:', error);
-      }
-    };
-
-    fetchInitialData();
-    return () => { mounted = false; };
-  }, []);
-
-  useEffect(() => {
-    if (selectedTenant) {
-      let mounted = true;
-      const fetchEnvironments = async () => {
-        try {
-          const response = await apiClient.listEnvironments(selectedTenant);
-          if (mounted && response.success && response.data) {
-            const envList = response.data.data || [];
-            setEnvironments(envList);
-            if (envList.length > 0) {
-              startTransition(() => setSelectedEnv(envList[0].id));
-            } else {
-              startTransition(() => setSelectedEnv(''));
-            }
-          }
-        } catch (error) {
-          console.error('Failed to fetch environments:', error);
-        }
-      };
-
-      fetchEnvironments();
-      return () => { mounted = false; };
-    }
-  }, [selectedTenant]);
-
-  useEffect(() => {
-    if (selectedTenant && selectedEnv) {
-      let mounted = true;
-      const fetchWebhooks = async () => {
-        try {
-          const response = await apiClient.listWebhooks(selectedTenant, selectedEnv);
-          if (mounted && response.success && response.data) {
-            const webhookList = response.data.data || [];
-            setWebhooks(webhookList);
-          }
-        } catch (error) {
-          console.error('Failed to fetch webhooks:', error);
-        }
-      };
-
-      fetchWebhooks();
-      return () => { mounted = false; };
-    }
-  }, [selectedTenant, selectedEnv]);
+  const setSelectedTenant = (id: string) => {
+    setPickedTenant(id);
+    setPickedEnv('');
+  };
+  const setSelectedEnv = setPickedEnv;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,12 +108,7 @@ export default function WebhooksPage() {
       setDialogOpen(false);
       setFormData({ name: '', url: '', events: ['payment.authorized', 'payment.captured'], status: 'active' });
       setEditingWebhook(null);
-
-      const response = await apiClient.listWebhooks(selectedTenant, selectedEnv);
-      if (response.success && response.data) {
-        const webhookList = response.data.data || [];
-        setWebhooks(webhookList);
-      }
+      await webhooksQuery.refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
     }
@@ -183,18 +125,15 @@ export default function WebhooksPage() {
     setDialogOpen(true);
   };
 
-  const handleDelete = async (webhookId: string) => {
-    if (confirm('Are you sure you want to delete this webhook?')) {
-      try {
-        await apiClient.deleteWebhook(selectedTenant, selectedEnv, webhookId);
-        const response = await apiClient.listWebhooks(selectedTenant, selectedEnv);
-        if (response.success && response.data) {
-          const webhookList = response.data.data || [];
-          setWebhooks(webhookList);
-        }
-      } catch (error) {
-        console.error('Failed to delete webhook:', error);
-      }
+  const handleDelete = async () => {
+    if (!pendingDelete) return;
+    try {
+      await apiClient.deleteWebhook(selectedTenant, selectedEnv, pendingDelete.id);
+      toast.success(`Webhook "${pendingDelete.name}" deleted`);
+      await webhooksQuery.refetch();
+    } catch (error) {
+      console.error('Failed to delete webhook:', error);
+      toast.error('Failed to delete webhook');
     }
   };
 
@@ -338,12 +277,10 @@ export default function WebhooksPage() {
           </div>
         }
       >
-        {isPending && webhooks.length === 0 ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {webhooksQuery.isPending ? (
+          <TableLoading label="Loading webhooks" />
+        ) : webhooksQuery.isError ? (
+          <TableError what="webhooks" onRetry={() => webhooksQuery.refetch()} />
         ) : webhooks.length === 0 ? (
           <EmptyState
             icon={Webhook}
@@ -379,7 +316,7 @@ export default function WebhooksPage() {
                       <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(webhook)} aria-label="Edit webhook">
                         <Pencil className="w-4 h-4" aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(webhook.id)} aria-label="Delete webhook">
+                      <Button variant="ghost" size="icon-sm" onClick={() => setPendingDelete(webhook)} aria-label={`Delete webhook ${webhook.name}`}>
                         <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </Button>
                     </div>
@@ -390,6 +327,18 @@ export default function WebhooksPage() {
           </Table>
         )}
       </DataTableCard>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title="Delete webhook"
+        description={
+          pendingDelete
+            ? `ESSP stops sending events to "${pendingDelete.url}". This cannot be undone.`
+            : ''
+        }
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

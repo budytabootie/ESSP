@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
-import { findInitialTenantEnvironment } from '@/lib/initial-selection';
+import { useAPIKeys, useEnvironments, useInitialScope, useTenants } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -15,6 +15,10 @@ import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
 import { StatusBadge } from '@/components/status-badge';
 import { EmptyState } from '@/components/empty-state';
+import { TableLoading } from '@/components/table-loading';
+import { TableError } from '@/components/table-error';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import toast from 'react-hot-toast';
 
 interface Tenant {
   id: string;
@@ -40,98 +44,40 @@ interface APIKey {
 }
 
 export default function APIKeysPage() {
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [environments, setEnvironments] = useState<Environment[]>([]);
-  const [apiKeys, setApiKeys] = useState<APIKey[]>([]);
-  const [selectedTenant, setSelectedTenant] = useState('');
-  const [selectedEnv, setSelectedEnv] = useState('');
-  const [isPending, startTransition] = useTransition();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     scopes: ['payment:read', 'payment:write'],
   });
   const [error, setError] = useState('');
+  const [pendingRevoke, setPendingRevoke] = useState<APIKey | null>(null);
   const [newKey, setNewKey] = useState<{ key: string; key_prefix: string } | null>(null);
   const [showNewKey, setShowNewKey] = useState(true);
 
-  useEffect(() => {
-    let mounted = true;
-    const fetchInitialData = async () => {
-      try {
-        const tenantsRes = await apiClient.listTenants(1, 100);
-        if (!mounted) return;
+  // Explicit picks win; until the user picks, the scope falls back to the
+  // first tenant that actually has an environment.
+  const [pickedTenant, setPickedTenant] = useState('');
+  const [pickedEnv, setPickedEnv] = useState('');
 
-        if (tenantsRes.success && tenantsRes.data) {
-          const tenantList = tenantsRes.data.data;
-          setTenants(tenantList);
+  const tenantsQuery = useTenants();
+  const tenants: Tenant[] = tenantsQuery.data?.data ?? [];
+  const initialQuery = useInitialScope(tenants);
 
-          const initial = await findInitialTenantEnvironment(tenantList);
-          if (!mounted) return;
+  const selectedTenant = pickedTenant || initialQuery.data?.tenant.id || '';
+  const environmentsQuery = useEnvironments(selectedTenant);
+  const environments: Environment[] = pickedTenant
+    ? (environmentsQuery.data?.data ?? [])
+    : (initialQuery.data?.environments ?? []);
+  const selectedEnv = pickedEnv || initialQuery.data?.environment.id || '';
 
-          if (initial) {
-            setEnvironments(initial.environments);
-            startTransition(() => setSelectedTenant(initial.tenant.id));
-            startTransition(() => setSelectedEnv(initial.environment.id));
+  const keysQuery = useAPIKeys(selectedTenant, selectedEnv);
+  const apiKeys: APIKey[] = keysQuery.data?.data ?? [];
 
-            const keysRes = await apiClient.listAPIKeys(initial.tenant.id, initial.environment.id);
-            if (mounted && keysRes.success && keysRes.data) {
-              setApiKeys(keysRes.data.data);
-            }
-          }
-        }
-      } catch (error) {
-        console.error('Failed to fetch initial data:', error);
-      }
-    };
-
-    fetchInitialData();
-    return () => { mounted = false; };
-  }, []);
-
-  useEffect(() => {
-    if (selectedTenant) {
-      let mounted = true;
-      const fetchEnvironments = async () => {
-        try {
-          const response = await apiClient.listEnvironments(selectedTenant);
-          if (mounted && response.success && response.data) {
-            const envList = response.data.data;
-            setEnvironments(envList);
-            if (envList.length > 0) {
-              startTransition(() => setSelectedEnv(envList[0].id));
-            } else {
-              startTransition(() => setSelectedEnv(''));
-            }
-          }
-        } catch (error) {
-          console.error('Failed to fetch environments:', error);
-        }
-      };
-
-      fetchEnvironments();
-      return () => { mounted = false; };
-    }
-  }, [selectedTenant]);
-
-  useEffect(() => {
-    if (selectedTenant && selectedEnv) {
-      let mounted = true;
-      const fetchAPIKeys = async () => {
-        try {
-          const response = await apiClient.listAPIKeys(selectedTenant, selectedEnv);
-          if (mounted && response.success && response.data) {
-            setApiKeys(response.data.data);
-          }
-        } catch (error) {
-          console.error('Failed to fetch API keys:', error);
-        }
-      };
-
-      fetchAPIKeys();
-      return () => { mounted = false; };
-    }
-  }, [selectedTenant, selectedEnv]);
+  const setSelectedTenant = (id: string) => {
+    setPickedTenant(id);
+    setPickedEnv('');
+  };
+  const setSelectedEnv = setPickedEnv;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,11 +98,7 @@ export default function APIKeysPage() {
         const data = response.data;
         setNewKey({ key: data.key, key_prefix: data.key_prefix });
         setFormData({ name: '', scopes: ['payment:read', 'payment:write'] });
-        // Refresh list
-        const keysResponse = await apiClient.listAPIKeys(selectedTenant, selectedEnv);
-        if (keysResponse.success && keysResponse.data) {
-          setApiKeys(keysResponse.data.data);
-        }
+        await keysQuery.refetch();
       } else {
         setError(response.error?.message || 'Failed to create API key');
       }
@@ -165,17 +107,15 @@ export default function APIKeysPage() {
     }
   };
 
-  const handleRevoke = async (keyId: string) => {
-    if (confirm('Are you sure you want to revoke this API key?')) {
-      try {
-        await apiClient.revokeAPIKey(selectedTenant, selectedEnv, keyId);
-        const response = await apiClient.listAPIKeys(selectedTenant, selectedEnv);
-        if (response.success && response.data) {
-          setApiKeys(response.data.data);
-        }
-      } catch (error) {
-        console.error('Failed to revoke API key:', error);
-      }
+  const handleRevoke = async () => {
+    if (!pendingRevoke) return;
+    try {
+      await apiClient.revokeAPIKey(selectedTenant, selectedEnv, pendingRevoke.id);
+      toast.success(`Key "${pendingRevoke.name}" revoked`);
+      await keysQuery.refetch();
+    } catch (error) {
+      console.error('Failed to revoke API key:', error);
+      toast.error('Failed to revoke API key');
     }
   };
 
@@ -323,12 +263,10 @@ export default function APIKeysPage() {
           </div>
         }
       >
-        {isPending && apiKeys.length === 0 ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded bg-muted" />
-            ))}
-          </div>
+        {keysQuery.isPending ? (
+          <TableLoading label="Loading API keys" />
+        ) : keysQuery.isError ? (
+          <TableError what="API keys" onRetry={() => keysQuery.refetch()} />
         ) : apiKeys.length === 0 ? (
           <EmptyState icon={KeyRound} title="No API keys found" description="Create a key so this environment can authenticate." />
         ) : (
@@ -353,7 +291,22 @@ export default function APIKeysPage() {
                       {key.key_prefix}
                     </code>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{(key.scopes ?? []).join(', ') || '—'}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1">
+                      {(key.scopes ?? []).length === 0 ? (
+                        <span className="text-sm text-muted-foreground/70">none</span>
+                      ) : (
+                        key.scopes.map((scope) => (
+                          <span
+                            key={scope}
+                            className="rounded border border-border bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                          >
+                            {scope}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <StatusBadge status={key.status} />
                   </TableCell>
@@ -362,15 +315,18 @@ export default function APIKeysPage() {
                   </TableCell>
                   <TableCell className="tabular text-sm text-muted-foreground">{new Date(key.created_at).toLocaleDateString()}</TableCell>
                   <TableCell className="pr-4 text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => handleRevoke(key.id)}
-                      disabled={key.status === 'revoked'}
-                      aria-label="Revoke key"
-                    >
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </Button>
+                    {key.status === 'revoked' ? (
+                      <span className="text-xs text-muted-foreground">No actions</span>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => setPendingRevoke(key)}
+                        aria-label={`Revoke key ${key.name}`}
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -378,6 +334,19 @@ export default function APIKeysPage() {
           </Table>
         )}
       </DataTableCard>
+
+      <ConfirmDialog
+        open={pendingRevoke !== null}
+        onOpenChange={(open) => { if (!open) setPendingRevoke(null); }}
+        title="Revoke API key"
+        description={
+          pendingRevoke
+            ? `Requests signed with "${pendingRevoke.name}" (${pendingRevoke.key_prefix}) start failing immediately. This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Revoke"
+        onConfirm={handleRevoke}
+      />
     </div>
   );
 }
