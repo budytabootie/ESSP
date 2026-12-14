@@ -26,6 +26,9 @@ export const keys = {
   transactions: (filters: Record<string, unknown>) => ['transactions', filters] as const,
   auditLogs: ['audit-logs'] as const,
   adminUsers: ['admin-users'] as const,
+  overview: ['overview'] as const,
+  webhookDeliveries: (tenantId: string, envId: string, webhookId: string) =>
+    ['webhook-deliveries', tenantId, envId, webhookId] as const,
 };
 
 /** Unwraps the API envelope, throwing so React Query records an error state. */
@@ -116,6 +119,34 @@ export function useTransactions(filters: Record<string, unknown>) {
     queryKey: keys.transactions(filters),
     queryFn: async () =>
       unwrap(await apiClient.listTransactions(filters as Parameters<typeof apiClient.listTransactions>[0])),
+  });
+}
+
+/** Dashboard summary: totals, success/failure split, recent activity. */
+export function useOverview() {
+  return useQuery({
+    queryKey: keys.overview,
+    queryFn: async () => unwrap(await apiClient.getOverview()),
+  });
+}
+
+/** Delivery attempts for one webhook endpoint. */
+export function useWebhookDeliveries(
+  tenantId: string | null,
+  envId: string | null,
+  webhookId: string | null
+) {
+  return useQuery({
+    queryKey: keys.webhookDeliveries(tenantId ?? '', envId ?? '', webhookId ?? ''),
+    queryFn: async () =>
+      unwrap(
+        await apiClient.listWebhookDeliveries(
+          tenantId as string,
+          envId as string,
+          webhookId as string
+        )
+      ),
+    enabled: Boolean(tenantId && envId && webhookId),
   });
 }
 

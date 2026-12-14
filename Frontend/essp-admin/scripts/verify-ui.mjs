@@ -479,6 +479,79 @@ try {
 
     await ctx.close();
   }
+
+  // ---------- 9. Dashboard shows the documented overview metrics ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await login(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(1200);
+
+    const cards = await page.evaluate(() =>
+      [...document.querySelectorAll('[class*="rounded-xl"][class*="border"]')]
+        .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
+        .filter((t) => t.length > 0 && t.length < 120)
+    );
+    const joined = cards.join(' | ');
+    record(
+      'dashboard shows total tenants, active modules and transaction totals',
+      /Total tenants/i.test(joined) && /Active modules/i.test(joined) && /Transactions/i.test(joined),
+      joined.slice(0, 160)
+    );
+    record(
+      'dashboard shows transaction failure count',
+      /Failed transactions/i.test(joined),
+      joined.slice(0, 160)
+    );
+    const bodyText = (await page.textContent('body')) ?? '';
+    record(
+      'dashboard shows recent activity section',
+      /Recent activity/i.test(bodyText),
+      ''
+    );
+
+    await ctx.close();
+  }
+
+  // ---------- 10. Webhook delivery history dialog opens ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await login(page);
+    await page.goto(`${BASE_URL}/dashboard/webhooks`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(1200);
+
+    const historyBtn = page.locator('button[aria-label^="Delivery history"]').first();
+    if ((await historyBtn.count()) === 0) {
+      record('webhook delivery history opens from the row action', false, 'no webhook rows to test');
+    } else {
+      await historyBtn.click();
+      await page.waitForTimeout(900);
+      const dialog = await page.evaluate(() => {
+        const d = document.querySelector('[data-slot="dialog-content"]');
+        if (!d) return null;
+        const title = d.querySelector('[data-slot="dialog-title"]');
+        return {
+          title: title?.textContent?.trim() ?? '',
+          text: (d.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 140),
+        };
+      });
+      record(
+        'webhook delivery history opens from the row action',
+        Boolean(dialog && /Delivery history/i.test(dialog.title)),
+        dialog ? dialog.text : 'no dialog'
+      );
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
+      const closed = (await page.locator('[data-slot="dialog-content"]').count()) === 0;
+      record('delivery history dialog closes on Escape', closed, '');
+    }
+
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }

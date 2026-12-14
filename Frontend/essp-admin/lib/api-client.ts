@@ -145,6 +145,44 @@ interface Webhook {
 
 type WebhookListResponse = PaginatedResponse<Webhook>;
 
+export interface WebhookDelivery {
+  id: string;
+  tenant_id: string;
+  environment_id: string;
+  endpoint_id: string;
+  event_id: string;
+  attempt_number: number;
+  status: string;
+  response_status?: number;
+  error_message?: string;
+  scheduled_at: string;
+  delivered_at?: string | null;
+  created_at: string;
+}
+
+type WebhookDeliveryListResponse = PaginatedResponse<WebhookDelivery>;
+
+export interface OverviewActivity {
+  kind: 'transaction' | 'audit';
+  id: string;
+  label: string;
+  detail: string;
+  status?: string;
+  created_at: string;
+}
+
+export interface Overview {
+  tenants: number;
+  active_modules: number;
+  total_modules: number;
+  transactions: number;
+  success: number;
+  failure: number;
+  other_status: number;
+  status_breakdown: Record<string, number>;
+  recent_activity: OverviewActivity[];
+}
+
 interface AuditLog {
   id: string;
   tenant_id: string | null;
@@ -486,6 +524,17 @@ class ApiClient {
     return this.request<void>(`/admin/tenants/${tenantId}/environments/${envId}/webhooks/${webhookId}`, {
       method: 'DELETE',
     });
+  }
+
+  async listWebhookDeliveries(tenantId: string, envId: string, webhookId: string, page = 1, limit = 20) {
+    return this.request<WebhookDeliveryListResponse>(
+      `/admin/tenants/${tenantId}/environments/${envId}/webhooks/${webhookId}/deliveries?page=${page}&limit=${limit}`
+    );
+  }
+
+  // Dashboard overview
+  async getOverview() {
+    return this.request<Overview>('/admin/overview');
   }
 
   // Audit Logs

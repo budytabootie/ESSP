@@ -285,6 +285,9 @@ func main() {
 			r.Put("/tenants/{tenant_id}/environments/{env_id}/provider-configs/{id}", adminHandler.UpdateProviderConfig)
 			r.Delete("/tenants/{tenant_id}/environments/{env_id}/provider-configs/{id}", adminHandler.DeleteProviderConfig)
 
+			// Overview (dashboard summary)
+			r.Get("/overview", adminHandler.Overview)
+
 			// Transactions (read-only)
 			r.Get("/transactions", adminHandler.ListTransactions)
 			r.Get("/tenants/{tenant_id}/transactions", adminHandler.ListTenantTransactions)
@@ -314,6 +317,7 @@ func main() {
 			// Webhooks
 			r.Get("/tenants/{tenant_id}/environments/{env_id}/webhooks", adminHandler.ListWebhooks)
 			r.Post("/tenants/{tenant_id}/environments/{env_id}/webhooks", adminHandler.CreateWebhook)
+			r.Get("/tenants/{tenant_id}/environments/{env_id}/webhooks/{id}/deliveries", adminHandler.ListWebhookDeliveries)
 			r.Put("/tenants/{tenant_id}/environments/{env_id}/webhooks/{id}", adminHandler.UpdateWebhook)
 			r.Delete("/tenants/{tenant_id}/environments/{env_id}/webhooks/{id}", adminHandler.DeleteWebhook)
 		})

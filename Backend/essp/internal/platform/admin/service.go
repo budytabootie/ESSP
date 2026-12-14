@@ -989,4 +989,158 @@ func (s *AdminService) DeleteProviderConfig(ctx context.Context, tenantID, envID
 	return err
 }
 
+// Overview aggregates the dashboard summary in one round trip. Transaction
+// counts are grouped by status so the client does not have to page through
+// every row to compute success/failure.
+func (s *AdminService) Overview(ctx context.Context) (*Overview, error) {
+	o := &Overview{StatusBreakdown: map[string]int64{}}
+
+	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants`).Scan(&o.Tenants); err != nil {
+		return nil, err
+	}
+	if err := s.db.QueryRow(ctx, `
+		SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'active') FROM modules
+	`).Scan(&o.TotalModules, &o.ActiveModules); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.Query(ctx, `
+		SELECT status, COUNT(*) FROM transactions GROUP BY status
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var status string
+		var count int64
+		if err := rows.Scan(&status, &count); err != nil {
+			return nil, err
+		}
+		o.StatusBreakdown[status] = count
+		o.Transactions += count
+		switch status {
+		case "failed", "rejected":
+			o.Failure += count
+		case "completed", "captured", "authorized", "sent", "delivered", "submitted":
+			o.Success += count
+		default:
+			o.OtherStatus += count
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	activity, err := s.recentActivity(ctx, 8)
+	if err != nil {
+		return nil, err
+	}
+	o.RecentActivity = activity
+	return o, nil
+}
+
+// recentActivity merges the newest transactions and audit entries into one
+// list, newest first. Each source is read in its own query and merged in Go
+// because the two tables have unrelated shapes.
+func (s *AdminService) recentActivity(ctx context.Context, limit int) ([]*RecentActivity, error) {
+	out := make([]*RecentActivity, 0, limit*2)
+
+	txRows, err := s.db.Query(ctx, `
+		SELECT t.id, t.transaction_reference, COALESCE(m.code, ''), t.status, t.created_at
+		FROM transactions t
+		LEFT JOIN modules m ON m.id = t.module_id
+		ORDER BY t.created_at DESC LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer txRows.Close()
+	for txRows.Next() {
+		var a RecentActivity
+		a.Kind = "transaction"
+		if err := txRows.Scan(&a.ID, &a.Label, &a.Detail, &a.Status, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, &a)
+	}
+	if err := txRows.Err(); err != nil {
+		return nil, err
+	}
+
+	auditRows, err := s.db.Query(ctx, `
+		SELECT id, action, resource_type, created_at
+		FROM audit_logs
+		ORDER BY created_at DESC LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer auditRows.Close()
+	for auditRows.Next() {
+		var a RecentActivity
+		a.Kind = "audit"
+		if err := auditRows.Scan(&a.ID, &a.Label, &a.Detail, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, &a)
+	}
+	if err := auditRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Both queries are already newest-first; sort the merged slice by time.
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].CreatedAt.After(out[j-1].CreatedAt); j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// WebhookDeliveries lists delivery attempts for an endpoint, newest first.
+// The architecture document requires delivery history, retry status and
+// failure details for webhook monitoring.
+func (s *AdminService) WebhookDeliveries(ctx context.Context, tenantID, envID, endpointID uuid.UUID, page, limit int) ([]*WebhookDeliverySummary, int64, error) {
+	offset := (page - 1) * limit
+	rows, err := s.db.Query(ctx, `
+		SELECT id, tenant_id, environment_id, endpoint_id, event_id, attempt_number,
+		       status, COALESCE(response_status, 0), COALESCE(error_message, ''),
+		       scheduled_at, delivered_at, created_at
+		FROM webhook_deliveries
+		WHERE tenant_id = $1 AND environment_id = $2 AND endpoint_id = $3
+		ORDER BY created_at DESC LIMIT $4 OFFSET $5
+	`, tenantID, envID, endpointID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var deliveries []*WebhookDeliverySummary
+	for rows.Next() {
+		var d WebhookDeliverySummary
+		if err := rows.Scan(&d.ID, &d.TenantID, &d.EnvironmentID, &d.EndpointID, &d.EventID,
+			&d.AttemptNumber, &d.Status, &d.ResponseStatus, &d.ErrorMessage,
+			&d.ScheduledAt, &d.DeliveredAt, &d.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		deliveries = append(deliveries, &d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	var total int64
+	if err := s.db.QueryRow(ctx, `
+		SELECT COUNT(*) FROM webhook_deliveries
+		WHERE tenant_id = $1 AND environment_id = $2 AND endpoint_id = $3
+	`, tenantID, envID, endpointID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	return deliveries, total, nil
+}
+
 // ponytail: simplified - no filters, subscriptions separate from webhooks, no event validation. Add when needed.

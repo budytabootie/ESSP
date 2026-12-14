@@ -56,6 +56,9 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		r.Put("/tenants/{tenant_id}/environments/{env_id}/provider-configs/{id}", h.UpdateProviderConfig)
 		r.Delete("/tenants/{tenant_id}/environments/{env_id}/provider-configs/{id}", h.DeleteProviderConfig)
 
+		// Overview (dashboard summary)
+		r.Get("/overview", h.Overview)
+
 		// Transactions (read-only)
 		r.Get("/transactions", h.ListTransactions)
 		r.Get("/tenants/{tenant_id}/transactions", h.ListTenantTransactions)
@@ -85,6 +88,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		// Webhooks
 		r.Get("/tenants/{tenant_id}/environments/{env_id}/webhooks", h.ListWebhooks)
 		r.Post("/tenants/{tenant_id}/environments/{env_id}/webhooks", h.CreateWebhook)
+		r.Get("/tenants/{tenant_id}/environments/{env_id}/webhooks/{id}/deliveries", h.ListWebhookDeliveries)
 		r.Put("/tenants/{tenant_id}/environments/{env_id}/webhooks/{id}", h.UpdateWebhook)
 		r.Delete("/tenants/{tenant_id}/environments/{env_id}/webhooks/{id}", h.DeleteWebhook)
 	})
@@ -714,6 +718,44 @@ func (h *Handler) DeleteScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeSuccess(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+// Overview returns the dashboard summary: totals, transaction success/failure
+// breakdown and recent simulation activity.
+func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
+	overview, err := h.service.Overview(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeSuccess(w, http.StatusOK, overview)
+}
+
+// ListWebhookDeliveries returns delivery attempts for one endpoint, including
+// retry attempt number and failure details.
+func (h *Handler) ListWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenant_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ID", "Invalid tenant ID")
+		return
+	}
+	envID, err := uuid.Parse(chi.URLParam(r, "env_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ID", "Invalid environment ID")
+		return
+	}
+	endpointID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ID", "Invalid webhook ID")
+		return
+	}
+	params := parsePagination(r)
+	deliveries, total, err := h.service.WebhookDeliveries(r.Context(), tenantID, envID, endpointID, params.Page, params.Limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeSuccess(w, http.StatusOK, paginated(deliveries, params.Page, params.Limit, total))
 }
 
 // Webhooks

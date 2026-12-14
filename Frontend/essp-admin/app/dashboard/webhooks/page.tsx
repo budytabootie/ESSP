@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Pencil, Trash2, Webhook } from 'lucide-react';
+import { Plus, Pencil, Trash2, Webhook, History } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { PageHeader } from '@/components/page-header';
 import { DataTableCard } from '@/components/data-table-card';
@@ -23,6 +23,7 @@ import { EmptyState } from '@/components/empty-state';
 import { TableLoading } from '@/components/table-loading';
 import { TableError } from '@/components/table-error';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { WebhookDeliveriesDialog } from '@/components/webhook-deliveries-dialog';
 import toast from 'react-hot-toast';
 
 interface Tenant {
@@ -59,6 +60,7 @@ export default function WebhooksPage() {
   });
   const [error, setError] = useState('');
   const [pendingDelete, setPendingDelete] = useState<Webhook | null>(null);
+  const [deliveriesFor, setDeliveriesFor] = useState<Webhook | null>(null);
 
   const [pickedTenant, setPickedTenant] = useState('');
   const [pickedEnv, setPickedEnv] = useState('');
@@ -313,6 +315,9 @@ export default function WebhooksPage() {
                   </TableCell>
                   <TableCell className="pr-4 text-right">
                     <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon-sm" onClick={() => setDeliveriesFor(webhook)} aria-label={`Delivery history for ${webhook.name}`}>
+                        <History className="w-4 h-4" aria-hidden="true" />
+                      </Button>
                       <Button variant="ghost" size="icon-sm" onClick={() => handleEdit(webhook)} aria-label="Edit webhook">
                         <Pencil className="w-4 h-4" aria-hidden="true" />
                       </Button>
@@ -338,6 +343,14 @@ export default function WebhooksPage() {
             : ''
         }
         onConfirm={handleDelete}
+      />
+
+      <WebhookDeliveriesDialog
+        open={deliveriesFor !== null}
+        onOpenChange={(open) => { if (!open) setDeliveriesFor(null); }}
+        webhook={deliveriesFor}
+        tenantId={selectedTenant}
+        envId={selectedEnv}
       />
     </div>
   );

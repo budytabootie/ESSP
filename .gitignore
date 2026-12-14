@@ -27,6 +27,8 @@ Backend/essp/PROGRESS.md
 # Project-local skill copies (duplicates of ~/.claude/skills)
 .claude/skills/
 .claude/agents/
+# Local tooling guards
+.claude/hooks/
 
 # Backup / editor temp files
 *~

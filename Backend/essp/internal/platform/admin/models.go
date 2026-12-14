@@ -427,3 +427,29 @@ type AdminAuthMeResponse struct {
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// Overview is the admin dashboard summary: the numbers the architecture
+// document lists for the Overview screen (total tenants, active modules,
+// total transactions, transaction success/failure, recent activity).
+type Overview struct {
+	Tenants          int64            `json:"tenants"`
+	ActiveModules    int64            `json:"active_modules"`
+	TotalModules     int64            `json:"total_modules"`
+	Transactions     int64            `json:"transactions"`
+	Success          int64            `json:"success"`
+	Failure          int64            `json:"failure"`
+	OtherStatus      int64            `json:"other_status"`
+	StatusBreakdown  map[string]int64 `json:"status_breakdown"`
+	RecentActivity   []*RecentActivity `json:"recent_activity"`
+}
+
+// RecentActivity is one row of the dashboard's recent simulation activity:
+// either a transaction or an audit log entry, newest first.
+type RecentActivity struct {
+	Kind      string    `json:"kind"` // transaction, audit
+	ID        uuid.UUID `json:"id"`
+	Label     string    `json:"label"`
+	Detail    string    `json:"detail"`
+	Status    string    `json:"status,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
