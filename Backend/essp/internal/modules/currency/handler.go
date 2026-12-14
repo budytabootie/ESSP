@@ -92,7 +92,8 @@ func (h *Handler) Convert(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.Convert(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "CONVERSION_FAILED", err.Error())
+		h.log.Error("request failed", "code", "CONVERSION_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "CONVERSION_FAILED", "The request could not be completed")
 		return
 	}
 
@@ -158,7 +159,8 @@ func (h *Handler) GetRate(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.GetRate(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "RATE_FAILED", err.Error())
+		h.log.Error("request failed", "code", "RATE_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "RATE_FAILED", "The request could not be completed")
 		return
 	}
 
@@ -228,7 +230,8 @@ func (h *Handler) SimulateRate(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.SimulateRate(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "SIMULATION_FAILED", err.Error())
+		h.log.Error("request failed", "code", "SIMULATION_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "SIMULATION_FAILED", "The request could not be completed")
 		return
 	}
 

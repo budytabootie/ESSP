@@ -171,17 +171,23 @@ func (e *Engine) deliver(ctx context.Context, endpointID uuid.UUID, event *Event
 
 	// Record response. Capture the body (bounded) so operators can debug
 	// failing endpoints; response_body is a JSONB column, so store it as a
-	// JSON string value to keep arbitrary bodies valid.
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	// JSON string value to keep arbitrary bodies valid. Both steps are
+	// best-effort diagnostics: a read or marshal failure loses the captured
+	// body but must not change the delivery outcome.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		e.log.Warn("read webhook response body", "delivery_id", delivery.ID, "error", err.Error())
+	}
 	delivery.StatusCode = resp.StatusCode
 	now := time.Now()
 	delivery.DeliveredAt = &now
 	if len(body) > 0 {
 		if json.Valid(body) {
 			delivery.ResponseBody = string(body)
-		} else {
-			encoded, _ := json.Marshal(string(body))
+		} else if encoded, err := json.Marshal(string(body)); err == nil {
 			delivery.ResponseBody = string(encoded)
+		} else {
+			e.log.Warn("encode webhook response body", "delivery_id", delivery.ID, "error", err.Error())
 		}
 	}
 

@@ -99,7 +99,8 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.Send(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "SEND_FAILED", err.Error())
+		h.log.Error("request failed", "code", "SEND_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "SEND_FAILED", "The request could not be completed")
 		return
 	}
 
@@ -226,7 +227,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.List(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "LIST_FAILED", err.Error())
+		h.log.Error("request failed", "code", "LIST_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "LIST_FAILED", "The request could not be completed")
 		return
 	}
 
@@ -299,7 +301,8 @@ func (h *Handler) CreateTemplate(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.CreateTemplate(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "TEMPLATE_CREATE_FAILED", err.Error())
+		h.log.Error("request failed", "code", "TEMPLATE_CREATE_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "TEMPLATE_CREATE_FAILED", "The request could not be completed")
 		return
 	}
 

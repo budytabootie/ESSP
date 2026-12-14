@@ -70,7 +70,8 @@ func (h *Handler) Calculate(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.Calculate(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "CALCULATION_FAILED", err.Error())
+		h.log.Error("request failed", "code", "CALCULATION_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "CALCULATION_FAILED", "The request could not be completed")
 		return
 	}
 

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/essp/essp/internal/core/fault"
 	"github.com/essp/essp/internal/infrastructure/database"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // ExecutionContext holds resolved scenario configuration
@@ -109,9 +111,16 @@ func (e *Engine) Select(ctx context.Context, tenantID, environmentID, moduleID u
 				if err == nil && tenantConfig != nil && tenantConfig.Enabled {
 					var version *ScenarioVersion
 					if tenantConfig.VersionSelectionMode == "pinned" && tenantConfig.PinnedVersionID != nil {
-						version, _ = e.repo.GetScenarioVersion(ctx, *tenantConfig.PinnedVersionID)
+						version, err = e.repo.GetScenarioVersion(ctx, *tenantConfig.PinnedVersionID)
 					} else {
-						version, _ = e.repo.GetPublishedScenarioVersion(ctx, sc.ID)
+						version, err = e.repo.GetPublishedScenarioVersion(ctx, sc.ID)
+					}
+					// A missing version is expected (scenario not published yet);
+					// fall through to the next source. Any other error means the
+					// lookup itself failed and the caller must know, otherwise a
+					// simulation silently runs against the wrong definition.
+					if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+						return nil, fmt.Errorf("get scenario version for %s: %w", sc.Code, err)
 					}
 					if version != nil {
 						resolved := e.applyOverrides(version.Definition, tenantConfig.OverrideConfig)
@@ -127,7 +136,10 @@ func (e *Engine) Select(ctx context.Context, tenantID, environmentID, moduleID u
 				// 3. Environment default (if no tenant config or disabled)
 				envDefault, err := e.repo.GetEnvironmentDefaultScenario(ctx, environmentID, moduleID)
 				if err == nil && envDefault != nil {
-					version, _ := e.repo.GetPublishedScenarioVersion(ctx, envDefault.ID)
+					version, err := e.repo.GetPublishedScenarioVersion(ctx, envDefault.ID)
+					if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+						return nil, fmt.Errorf("get published scenario version for %s: %w", envDefault.Code, err)
+					}
 					if version != nil {
 						return &ExecutionContext{
 							ScenarioID:        envDefault.ID,
@@ -141,7 +153,10 @@ func (e *Engine) Select(ctx context.Context, tenantID, environmentID, moduleID u
 				// 4. Module default
 				modDefault, err := e.repo.GetModuleDefaultScenario(ctx, moduleID)
 				if err == nil && modDefault != nil {
-					version, _ := e.repo.GetPublishedScenarioVersion(ctx, modDefault.ID)
+					version, err := e.repo.GetPublishedScenarioVersion(ctx, modDefault.ID)
+					if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+						return nil, fmt.Errorf("get published scenario version for %s: %w", modDefault.Code, err)
+					}
 					if version != nil {
 						return &ExecutionContext{
 							ScenarioID:        modDefault.ID,

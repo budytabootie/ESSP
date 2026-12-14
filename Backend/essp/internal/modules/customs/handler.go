@@ -1,7 +1,6 @@
 package customs
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 
@@ -10,17 +9,22 @@ import (
 	"github.com/essp/essp/internal/infrastructure/logger"
 	"github.com/essp/essp/internal/platform/middleware"
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 )
 
 type Handler struct {
-	service *Service
-	log     *logger.Logger
-	db      *database.Pool
+	service        *Service
+	log            *logger.Logger
+	db             *database.Pool
+	moduleResolver *handler.ModuleProviderResolver
 }
 
 func NewHandler(service *Service, log *logger.Logger, db *database.Pool) *Handler {
-	return &Handler{service: service, log: log, db: db}
+	return &Handler{
+		service:        service,
+		log:            log,
+		db:             db,
+		moduleResolver: handler.NewModuleProviderResolver(db),
+	}
 }
 
 func (h *Handler) RegisterRoutes(r chi.Router) {
@@ -66,10 +70,16 @@ func (h *Handler) Assess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	moduleID, providerID := h.getModuleProvider("customs", "mock_customs")
+	moduleID, providerID, err := h.moduleResolver.Resolve(r.Context(), "customs", "mock_customs")
+	if err != nil {
+		h.log.Error("resolve module provider", "error", err.Error())
+		handler.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to resolve module provider")
+		return
+	}
 	resp, err := h.service.Assess(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "ASSESSMENT_FAILED", err.Error())
+		h.log.Error("request failed", "code", "ASSESSMENT_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "ASSESSMENT_FAILED", "The request could not be completed")
 		return
 	}
 
@@ -113,10 +123,16 @@ func (h *Handler) CreateDeclaration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	moduleID, providerID := h.getModuleProvider("customs", "mock_customs")
+	moduleID, providerID, err := h.moduleResolver.Resolve(r.Context(), "customs", "mock_customs")
+	if err != nil {
+		h.log.Error("resolve module provider", "error", err.Error())
+		handler.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to resolve module provider")
+		return
+	}
 	resp, err := h.service.CreateDeclaration(r.Context(), tenantID, envID, moduleID, providerID, req)
 	if err != nil {
-		handler.WriteError(w, http.StatusInternalServerError, "DECLARATION_FAILED", err.Error())
+		h.log.Error("request failed", "code", "DECLARATION_FAILED", "error", err.Error())
+		handler.WriteInternalError(w, "DECLARATION_FAILED", "The request could not be completed")
 		return
 	}
 
@@ -163,18 +179,6 @@ func (h *Handler) GetDeclaration(w http.ResponseWriter, r *http.Request) {
 	}
 
 	handler.WriteSuccess(w, http.StatusOK, resp)
-}
-
-func (h *Handler) getModuleProvider(moduleCode, providerCode string) (uuid.UUID, uuid.UUID) {
-	var moduleID, providerID uuid.UUID
-	h.db.QueryRow(context.Background(), `SELECT id FROM modules WHERE code = $1 LIMIT 1`, moduleCode).Scan(&moduleID)
-	h.db.QueryRow(context.Background(), `SELECT id FROM providers WHERE code = $1 LIMIT 1`, providerCode).Scan(&providerID)
-	return moduleID, providerID
-}
-
-func parseUUID(s string) uuid.UUID {
-	id, _ := uuid.Parse(s)
-	return id
 }
 
 func writeSuccess(w http.ResponseWriter, status int, data interface{}) {

@@ -13,15 +13,6 @@ func ParseUUID(s string) (uuid.UUID, error) {
 	return id, err
 }
 
-// MustParseUUID parses a UUID string, panics if invalid (use only for known-good values)
-func MustParseUUID(s string) uuid.UUID {
-	id, err := uuid.Parse(s)
-	if err != nil {
-		panic("invalid UUID: " + s)
-	}
-	return id
-}
-
 // WriteSuccess writes a successful JSON response
 func WriteSuccess(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
@@ -43,4 +34,10 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 			"message": message,
 		},
 	})
+}
+
+// WriteInternalError writes a 500 without forwarding the technical error to the
+// client. The caller logs err; the client gets a stable message.
+func WriteInternalError(w http.ResponseWriter, code, message string) {
+	WriteError(w, http.StatusInternalServerError, code, message)
 }

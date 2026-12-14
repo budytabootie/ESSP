@@ -191,7 +191,7 @@ func main() {
 
 	// Global middleware
 	router.Use(mw.RequestID)
-	// router.Use(mw.Logger)  // Temporarily disabled for debugging
+	router.Use(mw.Logger)
 	router.Use(mw.Recoverer)
 	router.Use(chimw.RealIP)
 	router.Use(chimw.RequestID)

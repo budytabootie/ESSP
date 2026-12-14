@@ -181,7 +181,7 @@ func (h *Handler) ListTenants(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	tenants, total, err := h.service.ListTenants(r.Context(), params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(tenants, params.Page, params.Limit, total))
@@ -213,7 +213,7 @@ func (h *Handler) CreateTenant(w http.ResponseWriter, r *http.Request) {
 	}
 	tenant, err := h.service.CreateTenant(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusCreated, tenant)
@@ -236,7 +236,7 @@ func (h *Handler) UpdateTenant(w http.ResponseWriter, r *http.Request) {
 	}
 	tenant, err := h.service.UpdateTenant(r.Context(), id, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, tenant)
@@ -252,7 +252,7 @@ func (h *Handler) ListEnvironments(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	envs, total, err := h.service.ListEnvironments(r.Context(), tenantID, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(envs, params.Page, params.Limit, total))
@@ -283,7 +283,7 @@ func (h *Handler) CreateEnvironment(w http.ResponseWriter, r *http.Request) {
 	}
 	env, err := h.service.CreateEnvironment(r.Context(), tenantID, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusCreated, env)
@@ -309,7 +309,7 @@ func (h *Handler) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	keys, total, err := h.service.ListAPIKeys(r.Context(), tenantID, envID, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(keys, params.Page, params.Limit, total))
@@ -337,7 +337,7 @@ func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	fullKey, key, err := h.service.CreateAPIKey(r.Context(), tenantID, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusCreated, map[string]interface{}{
@@ -359,7 +359,7 @@ func (h *Handler) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.service.RevokeAPIKey(r.Context(), tenantID, keyID); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, map[string]bool{"revoked": true})
@@ -380,7 +380,7 @@ func (h *Handler) ListProviderConfigs(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	configs, total, err := h.service.ListProviderConfigs(r.Context(), tenantID, envID, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(configs, params.Page, params.Limit, total))
@@ -404,7 +404,7 @@ func (h *Handler) CreateProviderConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	config, err := h.service.CreateProviderConfig(r.Context(), tenantID, envID, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusCreated, config)
@@ -415,7 +415,7 @@ func (h *Handler) ListTransactions(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	txs, total, err := h.service.ListTransactions(r.Context(), nil, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(txs, params.Page, params.Limit, total))
@@ -430,7 +430,7 @@ func (h *Handler) ListTenantTransactions(w http.ResponseWriter, r *http.Request)
 	params := parsePagination(r)
 	txs, total, err := h.service.ListTransactions(r.Context(), &tenantID, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(txs, params.Page, params.Limit, total))
@@ -441,7 +441,7 @@ func (h *Handler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	logs, total, err := h.service.ListAuditLogs(r.Context(), nil, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(logs, params.Page, params.Limit, total))
@@ -456,7 +456,7 @@ func (h *Handler) ListTenantAuditLogs(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	logs, total, err := h.service.ListAuditLogs(r.Context(), &tenantID, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(logs, params.Page, params.Limit, total))
@@ -517,12 +517,20 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	})
 }
 
+// writeInternalError logs the technical error and returns a stable message to
+// the client. Internal errors (database, encoding, unexpected state) must not
+// be forwarded: they leak schema details and read as noise to an operator.
+func (h *Handler) writeInternalError(w http.ResponseWriter, err error, publicMessage string) {
+	h.log.Error("admin request failed", "error", err.Error())
+	writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", publicMessage)
+}
+
 // Admin Users
 func (h *Handler) ListAdminUsers(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	users, total, err := h.service.ListAdminUsers(r.Context(), params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(users, params.Page, params.Limit, total))
@@ -558,7 +566,7 @@ func (h *Handler) CreateAdminUser(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := h.service.CreateAdminUser(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusCreated, user)
@@ -585,7 +593,7 @@ func (h *Handler) UpdateAdminUser(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := h.service.UpdateAdminUser(r.Context(), id, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, user)
@@ -598,7 +606,7 @@ func (h *Handler) DeleteAdminUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.service.DeleteAdminUser(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, map[string]bool{"deleted": true})
@@ -608,7 +616,7 @@ func (h *Handler) DeleteAdminUser(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) ListModules(w http.ResponseWriter, r *http.Request) {
 	modules, err := h.service.ListModules(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(modules, 1, len(modules), int64(len(modules))))
@@ -626,7 +634,7 @@ func (h *Handler) ListProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	providers, err := h.service.ListProviders(r.Context(), moduleID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(providers, 1, len(providers), int64(len(providers))))
@@ -646,7 +654,7 @@ func (h *Handler) ListScenarios(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	scenarios, total, err := h.service.ListScenarios(r.Context(), tenantID, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(scenarios, params.Page, params.Limit, total))
@@ -678,7 +686,7 @@ func (h *Handler) CreateScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	scenario, err := h.service.CreateScenario(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusCreated, scenario)
@@ -701,7 +709,7 @@ func (h *Handler) UpdateScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	scenario, err := h.service.UpdateScenario(r.Context(), id, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, scenario)
@@ -714,7 +722,7 @@ func (h *Handler) DeleteScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.service.DeleteScenario(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, map[string]bool{"deleted": true})
@@ -725,7 +733,7 @@ func (h *Handler) DeleteScenario(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
 	overview, err := h.service.Overview(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, overview)
@@ -752,7 +760,7 @@ func (h *Handler) ListWebhookDeliveries(w http.ResponseWriter, r *http.Request) 
 	params := parsePagination(r)
 	deliveries, total, err := h.service.WebhookDeliveries(r.Context(), tenantID, envID, endpointID, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(deliveries, params.Page, params.Limit, total))
@@ -773,7 +781,7 @@ func (h *Handler) ListWebhooks(w http.ResponseWriter, r *http.Request) {
 	params := parsePagination(r)
 	webhooks, total, err := h.service.ListWebhooks(r.Context(), tenantID, envID, params.Page, params.Limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, paginated(webhooks, params.Page, params.Limit, total))
@@ -801,7 +809,7 @@ func (h *Handler) CreateWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	webhook, err := h.service.CreateWebhook(r.Context(), tenantID, envID, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusCreated, webhook)
@@ -834,7 +842,7 @@ func (h *Handler) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	webhook, err := h.service.UpdateWebhook(r.Context(), tenantID, envID, id, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, webhook)
@@ -857,7 +865,7 @@ func (h *Handler) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.service.DeleteWebhook(r.Context(), tenantID, envID, id); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, map[string]bool{"deleted": true})
@@ -890,7 +898,7 @@ func (h *Handler) UpdateEnvironment(w http.ResponseWriter, r *http.Request) {
 	}
 	env, err := h.service.UpdateEnvironment(r.Context(), tenantID, id, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, env)
@@ -908,7 +916,7 @@ func (h *Handler) DeleteEnvironment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.service.DeleteEnvironment(r.Context(), tenantID, id); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, map[string]bool{"deleted": true})
@@ -942,7 +950,7 @@ func (h *Handler) UpdateProviderConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	config, err := h.service.UpdateProviderConfig(r.Context(), tenantID, envID, id, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, config)
@@ -965,7 +973,7 @@ func (h *Handler) DeleteProviderConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.service.DeleteProviderConfig(r.Context(), tenantID, envID, id); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		h.writeInternalError(w, err, "The request could not be completed")
 		return
 	}
 	writeSuccess(w, http.StatusOK, map[string]bool{"deleted": true})
